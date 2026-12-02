@@ -9,7 +9,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 |---|---|
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
-| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls` | Merged into `dev`; can be deleted. |
+| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -40,11 +40,9 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-- Branch `feat/density` (step 2 below): density transport and buoyancy, in NumPy and
-  PyTorch (the fused kernels already advect several fields). Matches vic2d's `rti` case, and a
-  new `channel` case (freestream in a periodic channel) that exposed vic2d's mean-velocity
-  shift, reproduced on demand (`vic2d_mean_flow=True`). Reviewed, findings fixed. Tests pass
-  on MPS and CUDA. Left: the user's go to merge into `dev` and push. Then color.
+Nothing. Next session: step 3 below (color) on a new branch `feat/color` from `dev`. The user
+may want the M4′ limiter (step 8) first: at sharp density interfaces M4′ overshoots (±1.8 for
+a ±1 field at 4096×2048, up to ±8 with grid striping at 512×256).
 
 ## Next steps, in order
 
@@ -53,7 +51,10 @@ The legacy binary used as an oracle is built from the fork:
    images) and the dipole-wall collision of Clercx & Bruneau 2006 (`validation/dipole_wall.py`,
    enstrophy maxima within ~1 % at Re ≤ 1250). Not done: moving walls (lid-driven cavity, vic2d
    `wallvel`), slip walls.
-2. **Density / temperature + baroclinic vorticity**: on `feat/density`, see above. Not done:
+2. **Density / temperature + baroclinic vorticity**: done, merged into `dev` (`44e4bb0`,
+   `296f9db`, `04a0ff9`). Matches vic2d's `rti`, `channel` and `ychan` cases to the image
+   precision. First art run: 4096×2048 Rayleigh-Taylor in 4.5 min on the RTX, frames in
+   `<gallery>/rti-4096x2048/` with its script. Not done:
    vic2d's variable diffusivity (`-tdf`), heat sources (`-qf`), radial gravity (`-rgrav`),
    strong stratification (`-dr`).
 3. **Color**: RGB as passive scalars, advected by the same kernel (k fields); image input/output.
