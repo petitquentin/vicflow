@@ -41,9 +41,10 @@ The legacy binary used as an oracle is built from the fork:
 ## In progress
 
 - Branch `feat/walls` (step 1 below): no-slip walls on any axis, in NumPy, PyTorch and both
-  kernels. Matches vic2d's `ellipse` case (energy to 1e-5 over 100 steps, vorticity to the
-  16-bit precision of the images). Tests pass on MPS and CUDA. Left before merging: a review,
-  then merge `--no-ff` into `dev`. The user approved walls, then density, then color.
+  kernels. Matches vic2d's `ellipse` case (energy to 2e-5 over 200 steps, vorticity to the
+  16-bit precision of the images), and the dipole-wall collision of Clercx & Bruneau (2006)
+  (`validation/dipole_wall.py`: enstrophy maxima within ~1 % at Re ≤ 1250). Reviewed, findings
+  fixed. Left: the user's go to merge `--no-ff` into `dev` and push. Then density, then color.
 
 ## Next steps, in order
 
@@ -78,9 +79,16 @@ The legacy binary used as an oracle is built from the fork:
   derivatives of the velocity (set before diffusion and again after advection), a wall
   diffusion stencil `-f2 + 6 f1 - 5 f0` (not a consistent Laplacian, kept for fidelity), and
   M4′ reads mirror nodes beyond a wall, without sign change. vicflow reproduces all of it.
-- vic2d with a periodic axis and walls on the other subtracts the mean velocity along the
-  periodic axis, wall nodes included, before imposing no-slip; vicflow does not (to check with
-  the `rti` case in step 2).
+- vic2d with a periodic axis and walls on the other shifts the velocity along the periodic
+  axis by `freestream - mean(u)`, the mean including the one-sided slip velocities of the wall
+  nodes, before imposing no-slip (`find_vels_2d`); vicflow does not. Estimated shift: 0.4 % of
+  a freestream at 256 cells, 1.5 % at 64. The `rti` case has no freestream and will not show
+  it: in step 2, also generate a vic2d "channel + freestream" reference, then decide whether to
+  reproduce it (as an option, default to match vic2d) or document it.
+- Poisson symbols on walled axes are built on the odd extension: a 2048² box peaks at 0.63 GB
+  of host memory when the solver is built (8192² would need ~10 GB), and the GPU holds two
+  complex64 symbol arrays of the extended size. The symbols are purely imaginary: storing them
+  as real arrays would halve that.
 - Apple MPS has no float64. PyPI torch 2.15 wheels need CUDA 13 drivers (≥ 580).
 - In float32, never compute absolute grid positions: near index n they are only known to n·2⁻²⁴
   cells. Work with integer node indices plus small float offsets (see `torch_backend.py`), and

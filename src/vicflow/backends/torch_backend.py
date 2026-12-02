@@ -205,7 +205,10 @@ class TorchBackend:
 
     def _check_kernel(self, kernel) -> float:
         """Relative difference between a kernel and the PyTorch path on a random case."""
-        nx, ny = 16, 32  # rectangular; multiples of 16 like most grids (one Triton compile)
+        # rectangular, and of the same divisibility by 16 as most grids, so that the
+        # Triton variant checked here is the one used: 2^k nodes, 2^k + 1 on walled axes
+        wx, wy = self.grid.walls
+        nx, ny = 16 + wx, 32 + wy
         g = torch.Generator().manual_seed(0)
         rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(7)]
         fields, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]

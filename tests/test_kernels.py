@@ -12,7 +12,7 @@ import os
 import numpy as np
 import pytest
 from test_solver import smooth_random_vorticity
-from test_torch_backend import translation_error
+from test_torch_backend import LONG_GRIDS, translation_error
 
 from vicflow import Grid, Simulation
 
@@ -99,15 +99,16 @@ def test_fused_advection_matches_pytorch(grid, time_order):
     assert np.abs(out - ref).max() < 1e-4 * np.abs(ref).max()
 
 
-def test_fused_advection_reflects_at_walls():
-    """Uniform flow 2.5 cells per step towards the bottom-left corner of a box: the
-    departure points lie beyond the opposite walls, read through mirror nodes."""
+@pytest.mark.parametrize("cells", [2.5, 37.5, 101.3])
+def test_fused_advection_reflects_at_walls(cells):
+    """Uniform flow towards the bottom-left corner of a 40 x 24 box: the departure
+    points lie beyond the opposite walls, up to several reflections away."""
     grid = Grid(40, 24, "wall", "wall")
     backend = fused_backend(grid)
     f = backend.asarray(np.random.default_rng(4).random((2, *grid.shape)))
     ones = torch.ones(grid.shape, device=backend.device)
     dt = 0.01
-    u, v = ones * (-2.5 * grid.h / dt), ones * (-1.5 * grid.h / dt)
+    u, v = ones * (-cells * grid.h / dt), ones * (-0.6 * cells * grid.h / dt)
     out, ref = both_paths(backend, f, u, v, dt, grid.h)
     np.testing.assert_allclose(out, ref, atol=1e-5)
 
@@ -126,10 +127,10 @@ def test_fused_advection_wraps_around_the_domain():
     np.testing.assert_allclose(out, np.roll(f, (70, -3), axis=(1, 2)), atol=1e-5)
 
 
-@pytest.mark.parametrize("shape", [(16384, 4), (4, 16384)])
-def test_fused_precision_does_not_degrade_with_grid_size(shape):
+@pytest.mark.parametrize("grid", LONG_GRIDS, ids=str)
+def test_fused_precision_does_not_degrade_with_grid_size(grid):
     """See test_torch_backend: the kernels must use displacements from the nodes too."""
-    backend = fused_backend(Grid(*shape))
+    backend = fused_backend(grid)
     calls = count_kernel_calls(backend)
     assert translation_error(backend) < 2e-5
     assert calls

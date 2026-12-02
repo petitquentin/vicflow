@@ -26,6 +26,10 @@ class Simulation:
 
     Walls are set on the grid (``Grid(..., x_boundary="wall")``); they are
     fixed and no-slip. A ``freestream`` component must be zero across walls.
+    One known difference with vic2d: with a periodic axis and walls on the
+    other, vic2d shifts the velocity along the periodic axis by its mean,
+    slip velocities on the wall nodes included (``find_vels_2d``), an O(h)
+    shift (0.4 % of a freestream at 256 cells); vicflow does not.
 
     ``time_order`` sets how the velocity is treated during the advection
     backtrace. ``1`` freezes it over the step, exactly like vic2d: first order
@@ -86,6 +90,8 @@ class Simulation:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
         if walled:
+            # on a copy: the previous state may be held by the caller
+            self.vorticity = b.asarray(self.vorticity)
             set_wall_vorticity(self.vorticity, self.u, self.v, g)
         w = b.diffuse(self.vorticity, self.viscosity, self.dt, h)
         w = b.advect(w[None], self.u, self.v, self.dt, h, self._u_prev, self._v_prev)[0]

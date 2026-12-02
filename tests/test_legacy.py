@@ -75,7 +75,8 @@ def ellipse_run(request):
 
 def test_ellipse_energy_and_peak_vorticity_match_legacy(ellipse_run):
     """With walls MUDPACK converges, and vicflow follows vic2d closely: the energy to
-    1e-5, the peak vorticity (created at the walls on the first step) to 1e-3."""
+    2e-5, the peak vorticity (created at the walls on the first step) to 1e-3.
+    Checked by hand to 200 steps: the same, and vorticity within 2e-3."""
     energy, wmax, _ = ellipse_run
     stats = read_stats("ellipse")[: len(energy)]
     np.testing.assert_allclose(energy, stats[:, 2], rtol=3e-5)

@@ -119,6 +119,18 @@ def test_freestream_through_a_wall_is_rejected():
         Simulation(grid, w, viscosity=0.0, dt=0.01, freestream=(0.0, 1.0))
 
 
+def test_step_does_not_modify_the_previous_state():
+    grid = Grid.square(16, "wall")
+    x, y = grid.coords()
+    sim = Simulation(grid, 50 * np.sin(6 * x) * np.cos(5 * y), viscosity=1e-3, dt=0.01)
+    frames = []
+    for _ in range(3):
+        sim.step()
+        frames.append((sim.vorticity, sim.vorticity.copy()))
+    for kept, snapshot in frames:
+        np.testing.assert_array_equal(kept, snapshot)
+
+
 def test_channel_flow_grows_symmetric_boundary_layers():
     grid = Grid(32, 16, "periodic", "wall")
     sim = Simulation(grid, np.zeros(grid.shape), viscosity=1e-3, dt=0.005, freestream=(1.0, 0.0))
