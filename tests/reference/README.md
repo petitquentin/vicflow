@@ -49,7 +49,7 @@ the top of the domain (`iy = 256`). 16-bit grayscale values `p` decode as
 | color input and output (`rti_color.png`, `out_*.png`, 16-bit RGB) | c = p / 65535 per channel |
 
 The precision is about 3·10⁻³ for vorticity, 8·10⁻³ for the output density and
-1.5·10⁻⁵ for color, so
+1.5·10⁻⁵ for color (the tests allow 0.01, 0.012 and 3·10⁻⁵), so
 compare with tolerances, and prefer early frames: the flows are unstable and
 small differences grow.
 

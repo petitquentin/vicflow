@@ -71,7 +71,7 @@ def write_image(
     if vmax == vmin:
         raise ValueError("vmin and vmax must differ")
     if hasattr(field, "detach"):  # a torch tensor
-        field = field.detach().cpu().numpy()
+        field = field.detach().cpu().float().numpy()  # float: numpy has no bfloat16
     f = np.asarray(field, dtype=np.float64)
     if f.ndim == 2:
         f = f[None]

@@ -117,13 +117,20 @@ def test_stacked_diffusion_is_channel_by_channel(grid):
         np.testing.assert_array_equal(out[c], diffuse(rgb[c], 0.05, 0.01, grid.h, grid.walls))
 
 
-def test_the_initial_color_is_copied():
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_the_initial_color_is_copied(backend):
+    if backend == "torch":
+        pytest.importorskip("torch")
     grid = GRIDS[0]
     w, rgb = fields(grid)
     keep = rgb.copy()
-    sim = Simulation(grid, w, color=rgb, viscosity=1e-3, dt=0.01)
+    sim = Simulation(grid, w, color=rgb, viscosity=1e-3, dt=0.01, backend=backend, device="cpu")
+    rgb[:] = 0  # the caller reuses its array: the simulation must not see it
+    np.testing.assert_array_equal(
+        sim.to_numpy(sim.color), keep.astype(sim.to_numpy(sim.color).dtype)
+    )
     sim.run(2)
-    np.testing.assert_array_equal(rgb, keep)
+    assert not rgb.any()
 
 
 @pytest.mark.parametrize(

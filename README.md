@@ -82,8 +82,15 @@ pointing up, like vic2d; the image needs one pixel per node:
 from vicflow.image import read_color, write_image
 
 color = read_color("start.png")  # (3, width, height), values in [0, 1]
-sim = Simulation(grid, vorticity, viscosity=1e-5, dt=0.002, color=color,
-                 color_diffusivity=1e-6, limiter="scalars")
+sim = Simulation(
+    grid,
+    vorticity,
+    viscosity=1e-5,
+    dt=0.002,
+    color=color,
+    color_diffusivity=1e-6,
+    limiter="scalars",
+)
 sim.run(500)
 write_image("frame.png", sim.color, bits=16)
 ```

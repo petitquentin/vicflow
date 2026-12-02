@@ -137,8 +137,9 @@ def test_statistics_match_legacy(run):
 @pytest.mark.parametrize("step", FRAMES)
 def test_fields_match_legacy_images(run, step):
     """Within a few quantization steps of the images: 0.003 for vorticity (16-bit),
-    0.008 for density (8-bit), 1.5e-5 for color (16-bit RGB; the observed error
-    is 1.1e-5, while a 1e-4 color diffusivity instead of 3e-4 gives 0.05)."""
+    0.008 for density (8-bit), 1.5e-5 for color (16-bit RGB). The color tolerance
+    is 3e-5, two quantization steps: the observed error is 1.1e-5, while a 1e-4
+    color diffusivity instead of 3e-4 gives 0.05."""
     name, _, frames = run
     grid = CASES[name].grid
     kinds = (("vort", VORT_RANGE, 0.01), ("temp", TEMP_RANGE, 0.012), ("out", None, 3e-5))

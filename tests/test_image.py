@@ -95,3 +95,5 @@ def test_torch_tensors_are_written(tmp_path):
     write_image(tmp_path / "t.png", f, bits=16)
     g = read_image(tmp_path / "t.png")
     np.testing.assert_allclose(g, f.cpu().numpy(), atol=1 / 65535)
+    write_image(tmp_path / "b.png", f.to(torch.bfloat16))  # numpy has no bfloat16
+    np.testing.assert_allclose(read_image(tmp_path / "b.png"), g, atol=2 / 255)
