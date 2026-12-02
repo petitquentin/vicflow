@@ -40,7 +40,11 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-Nothing. Next session: step 2 below (density) on a new branch `feat/density` from `dev`.
+- Branch `feat/density` (step 2 below): density transport and buoyancy, in NumPy and
+  PyTorch (the fused kernels already advect several fields). Matches vic2d's `rti` case, and a
+  new `channel` case (freestream in a periodic channel) that exposed vic2d's mean-velocity
+  shift, reproduced on demand (`vic2d_mean_flow=True`). Reviewed, findings fixed. Tests pass
+  on MPS and CUDA. Left: the user's go to merge into `dev` and push. Then color.
 
 ## Next steps, in order
 
@@ -49,8 +53,9 @@ Nothing. Next session: step 2 below (density) on a new branch `feat/density` fro
    images) and the dipole-wall collision of Clercx & Bruneau 2006 (`validation/dipole_wall.py`,
    enstrophy maxima within ~1 % at Re ≤ 1250). Not done: moving walls (lid-driven cavity, vic2d
    `wallvel`), slip walls.
-2. **Density / temperature + baroclinic vorticity** (Boussinesq, vic2d `create_baroclinic_vorticity_2d`).
-   Validate against `tests/reference/data/rti` (periodic x, walls y).
+2. **Density / temperature + baroclinic vorticity**: on `feat/density`, see above. Not done:
+   vic2d's variable diffusivity (`-tdf`), heat sources (`-qf`), radial gravity (`-rgrav`),
+   strong stratification (`-dr`).
 3. **Color**: RGB as passive scalars, advected by the same kernel (k fields); image input/output.
 4. **Masks (obstacles), open boundaries, freestream inflow**. Open boundaries: free-space Poisson
    (Hockney–Eastwood) instead of vic2d's Biot–Savart treecode. Target: flow past a cylinder at Re = 140.
@@ -66,8 +71,19 @@ Nothing. Next session: step 2 below (density) on a new branch `feat/density` fro
 ## Findings to keep in mind
 
 - In periodic runs vic2d's MUDPACK never converges (stops at 10 cycles, relative error ~4e-4 vs a
-  1e-5 target). vicflow's `fd2` solves the same discrete system exactly, so the fields drift apart
-  slowly while the kinetic energy agrees to 1e-4.
+  1e-5 target); with walls it converges to 1e-5. This is NOT what made vicflow and vic2d drift
+  apart in periodic runs, as first thought: that was vic2d's mean-velocity shift (next point).
+  With it reproduced, the `shear` case matches to the 16-bit image precision over 100 steps and
+  1024² turbulence stays correlated at 1.000 to t = 2.
+- vic2d sets the mean velocity along each periodic axis to the freestream, with the mean taken
+  over its own nodes: the duplicated first row/column, and wall nodes with their one-sided slip
+  velocity (`find_vels_2d`). vicflow reproduces it with `Simulation(vic2d_mean_flow=True)`
+  (`walls.vic2d_mean`); the effect is O(h) but depends on the grid origin, so the user chose
+  the plain behaviour (freestream added, translation invariant) as the default (2026-12-02).
+  Gravity defaults to `(0, -1)` (heavy sinks), also the user's choice; vic2d's is `(0, 1)`.
+- vic2d's stat.dat sums the kinetic energy in float32, sequentially: up to ~6e-4 relative error
+  on smooth fields. vicflow's energy matches it to 1e-6 when summed the same way.
+- vic2d writes the density image (`-tprint`) in 8 bits, ignoring `-16`: ρ = −1 + 2p/254.
 - vic2d's backtrace freezes the velocity (1st order in time): kinetic energy grows at large time
   steps (+10 %/unit time at 1.4 cells/step). `time_order=2` removes it; default stays 1 to match vic2d.
 - vic2d `stat.dat`: line k is the state after k + 1 steps, while its time column shows k·dt.
@@ -78,12 +94,6 @@ Nothing. Next session: step 2 below (density) on a new branch `feat/density` fro
   derivatives of the velocity (set before diffusion and again after advection), a wall
   diffusion stencil `-f2 + 6 f1 - 5 f0` (not a consistent Laplacian, kept for fidelity), and
   M4′ reads mirror nodes beyond a wall, without sign change. vicflow reproduces all of it.
-- vic2d with a periodic axis and walls on the other shifts the velocity along the periodic
-  axis by `freestream - mean(u)`, the mean including the one-sided slip velocities of the wall
-  nodes, before imposing no-slip (`find_vels_2d`); vicflow does not. Estimated shift: 0.4 % of
-  a freestream at 256 cells, 1.5 % at 64. The `rti` case has no freestream and will not show
-  it: in step 2, also generate a vic2d "channel + freestream" reference, then decide whether to
-  reproduce it (as an option, default to match vic2d) or document it.
 - Poisson symbols on walled axes are built on the odd extension: a 2048² box peaks at 0.63 GB
   of host memory when the solver is built (8192² would need ~10 GB), and the GPU holds two
   complex64 symbol arrays of the extended size. The symbols are purely imaginary: storing them

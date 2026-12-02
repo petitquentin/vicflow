@@ -169,3 +169,41 @@ def test_to_numpy_returns_a_copy(backend):
     w = sim.to_numpy(sim.vorticity)
     w[0, 0] = 1e3
     assert sim.to_numpy(sim.vorticity)[0, 0] != 1e3
+
+
+def density_run(grid, steps, **kwargs):
+    n = max(grid.shape)
+    w = smooth_random_vorticity(n)[: grid.shape[0], : grid.shape[1]]
+    rho = smooth_random_vorticity(n, seed=1)[: grid.shape[0], : grid.shape[1]] / 40
+    sim = Simulation(
+        grid,
+        w,
+        viscosity=1e-3,
+        dt=0.005,
+        density=rho,
+        diffusivity=5e-4,
+        buoyancy=20.0,
+        gravity=(0.6, -0.8),
+        **kwargs,
+    )
+    sim.run(steps)
+    return sim
+
+
+@pytest.mark.parametrize("grid", [Grid(40, 32), *WALLED_GRIDS], ids=str)
+def test_torch_cpu_float64_reproduces_numpy_with_density(grid):
+    ref = density_run(grid, 10, time_order=2)
+    sim = density_run(grid, 10, time_order=2, backend="torch", device="cpu", dtype=np.float64)
+    np.testing.assert_allclose(sim.to_numpy(sim.density), ref.density, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(sim.to_numpy(sim.vorticity), ref.vorticity, rtol=0, atol=1e-10)
+
+
+@pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
+@pytest.mark.parametrize("grid", [Grid(40, 32), *WALLED_GRIDS], ids=str)
+def test_gpu_float32_matches_numpy_with_density(grid):
+    ref = density_run(grid, 20)
+    sim = density_run(grid, 20, backend="torch")
+    rho = sim.to_numpy(sim.density)
+    assert np.abs(rho - ref.density).max() < 1e-4 * np.abs(ref.density).max()
+    w = sim.to_numpy(sim.vorticity)
+    assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()

@@ -27,6 +27,8 @@ and 16-bit output.
 | `shear` | periodic x, y | double shear layer (Minion & Brown, thick, ρ = 30), Re = 10⁴ | 100 (t = 1) | every 25 | advection, periodic Poisson, diffusion |
 | `ellipse` | walls on all sides | elliptical vortex (Koumoutsakos type I), Re = 10⁴ | 200 (t = 2) | every 50 | wall vorticity creation, Dirichlet Poisson |
 | `rti` | periodic x, walls y | Rayleigh-Taylor, Boussinesq (`-b 1`), Re = Pe = 10⁴ | 200 (t = 2) | every 50 | baroclinic vorticity, scalar transport |
+| `channel` | periodic x, walls y | freestream (1, 0) from rest, Re = 10³ | 100 (t = 1) | every 50 | boundary layers, vic2d's mean-velocity shift |
+| `ychan` | walls x, periodic y | freestream (0, 1) from rest, Re = 10³ | 100 (t = 1) | every 50 | the same, other axis |
 
 Each `data/<case>/` holds `command.txt` (exact command line), `stat.dat`
 (per step: step, time, kinetic energy, max |ω|, max |u|, Courant number,
@@ -40,9 +42,10 @@ the top of the domain (`iy = 256`). 16-bit grayscale values `p` decode as
 | Field | Formula |
 |---|---|
 | vorticity (`vort_*.png`, inputs `*_vort.png`) | ω = −100 + 200 · p / 65534 |
-| density (`temp_*.png`, input `rti_temp.png`) | ρ = −1 + 2 · p / 65534 |
+| density input (`rti_temp.png`, 16-bit) | ρ = −1 + 2 · p / 65534 |
+| density output (`temp_*.png`, 8-bit: vic2d ignores `-16` there) | ρ = −1 + 2 · p / 254 |
 
-The precision is about 3·10⁻³ for vorticity and 3·10⁻⁵ for density, so
+The precision is about 3·10⁻³ for vorticity and 8·10⁻³ for the output density, so
 compare with tolerances, and prefer early frames: the flows are unstable and
 small differences grow.
 

@@ -133,6 +133,18 @@ def second_difference(f: torch.Tensor, axis: int, wall: bool) -> torch.Tensor:
     return d.movedim(0, axis)
 
 
+def first_difference(f: torch.Tensor, axis: int, wall: bool) -> torch.Tensor:
+    """See vicflow.buoyancy.first_difference."""
+    if not wall:
+        return 0.5 * (torch.roll(f, -1, axis) - torch.roll(f, 1, axis))
+    g = f.movedim(axis, 0)
+    d = torch.empty_like(g)
+    d[1:-1] = 0.5 * (g[2:] - g[:-2])
+    d[0] = 0.5 * (-g[2] + 4 * g[1] - 3 * g[0])
+    d[-1] = 0.5 * (g[-3] - 4 * g[-2] + 3 * g[-1])
+    return d.movedim(0, axis)
+
+
 class TorchBackend:
     name = "torch"
 
@@ -237,6 +249,19 @@ class TorchBackend:
 
     def to_numpy(self, a: torch.Tensor) -> np.ndarray:
         return a.detach().to("cpu", copy=True).numpy()
+
+    def stack(self, arrays) -> torch.Tensor:
+        return torch.stack(arrays)
+
+    def baroclinic(self, rho: torch.Tensor, buoyancy: float, gravity) -> torch.Tensor:
+        """See vicflow.buoyancy.baroclinic_source."""
+        gx, gy = gravity
+        out = torch.zeros_like(rho)
+        if gy:
+            out += gy * first_difference(rho, 0, self.grid.walls[0])
+        if gx:
+            out -= gx * first_difference(rho, 1, self.grid.walls[1])
+        return out * (buoyancy / self.grid.h)
 
     def velocity(self, omega: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         for axis, wall in enumerate(self.grid.walls):

@@ -6,7 +6,7 @@ import pytest
 from vicflow import Grid, Poisson, Simulation
 from vicflow.advect import interpolate, node_index
 from vicflow.diffusion import second_difference
-from vicflow.walls import apply_no_slip, set_wall_vorticity
+from vicflow.walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
 GRIDS = [
     Grid(24, 16, "wall", "wall"),
@@ -129,6 +129,45 @@ def test_step_does_not_modify_the_previous_state():
         frames.append((sim.vorticity, sim.vorticity.copy()))
     for kept, snapshot in frames:
         np.testing.assert_array_equal(kept, snapshot)
+
+
+def vic2d_velocity(psi, periodic, h):
+    """vic2d's find_gradient_of_scalar_2nd_2d on its own nodes (duplicate first node on
+    periodic axes): central differences, one-sided 2nd order at walls."""
+    out = []
+    for axis in (1, 0):  # u = dpsi/dy, v = -dpsi/dx
+        g = np.moveaxis(psi, axis, 0)
+        d = np.empty_like(g)
+        d[1:-1] = (g[2:] - g[:-2]) / 2
+        if periodic[axis]:
+            d[0] = d[-1] = (g[1] - g[-2]) / 2
+        else:
+            d[0] = (-g[2] + 4 * g[1] - 3 * g[0]) / 2
+            d[-1] = (g[-3] - 4 * g[-2] + 3 * g[-1]) / 2
+        out.append(np.moveaxis(d, 0, axis) / h)
+    return out[0], -out[1]
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [Grid(24, 16), Grid(24, 16, "periodic", "wall"), Grid(16, 24, "wall", "periodic")],
+    ids=str,
+)
+def test_vic2d_mean_is_the_mean_over_vic2d_nodes(grid):
+    """Independent check of walls.vic2d_mean: build vic2d's nodes and velocity explicitly."""
+    w = np.random.default_rng(3).standard_normal(grid.shape)
+    poisson = Poisson(grid, "fd2")
+    u, v = poisson.velocity(w)
+    psi = poisson.streamfunction(w)
+    periodic = [not wall for wall in grid.walls]
+    if periodic[0]:
+        psi = np.vstack([psi, psi[:1]])
+    if periodic[1]:
+        psi = np.hstack([psi, psi[:, :1]])
+    U, V = vic2d_velocity(psi, periodic, grid.h)
+    for axis, (c, ref) in enumerate(((u, U), (v, V))):
+        if periodic[axis]:
+            assert vic2d_mean(c, grid, axis) == pytest.approx(ref.mean(), abs=1e-14)
 
 
 def test_channel_flow_grows_symmetric_boundary_layers():
