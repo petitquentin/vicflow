@@ -12,6 +12,12 @@ dependencies = [
     "numpy>=2.4.6",
 ]
 
+[project.optional-dependencies]
+# low bound kept old enough for CUDA 12 drivers (torch 2.15 wheels need CUDA 13)
+torch = [
+    "torch>=2.6",
+]
+
 [build-system]
 requires = ["uv_build>=0.12.0,<0.13.0"]
 build-backend = "uv_build"
@@ -21,6 +27,7 @@ dev = [
     "pypng>=0.20220715.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "torch>=2.15.0",
 ]
 
 [tool.pytest.ini_options]

@@ -1,0 +1,265 @@
+"""PyTorch backend: the reference algorithm on CUDA, Apple Silicon (MPS) or CPU.
+
+Every function mirrors its NumPy counterpart in ``vicflow.poisson``,
+``vicflow.advect`` and ``vicflow.diffusion``; see those for the maths. The
+differences:
+
+- interpolation gathers from flattened arrays, and the Fourier symbols are
+  built once;
+- the backtrace works with displacements from the departing node instead of
+  absolute positions. In float32, an absolute position near index n is only
+  known to n * 2^-24 cells, an error that grows with the grid and exceeds the
+  scheme's own error at 4096^2; a displacement of a few cells is known to
+  about 1e-7 cells at any grid size. (The NumPy reference always computes
+  positions in float64, where this does not matter.)
+
+The advection takes about 97 % of a step in pure PyTorch, so on GPUs in
+float32 it runs as one fused native kernel instead (``kernels/``): Triton on
+CUDA (and, untested, ROCm), Metal on Apple Silicon. When the backend is
+created, the kernel is compiled and checked against the PyTorch path on a
+small case; if it is missing, fails or disagrees, a warning is issued and
+PyTorch is used. Set ``use_fused_kernel = False`` on a backend to force the
+pure-PyTorch path, which stays the reference.
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import numpy as np
+import torch
+
+from ..diffusion import MAX_DIFFUSION_NUMBER
+from ..grid import Grid
+from ..poisson import PeriodicPoisson, Scheme
+
+Velocity = tuple[torch.Tensor, torch.Tensor]
+
+
+def default_device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def as_torch_dtype(dtype) -> torch.dtype:
+    """float32 (default) or float64, given as a NumPy or a torch dtype."""
+    if dtype is None:
+        return torch.float32
+    if not isinstance(dtype, torch.dtype):
+        dtype = {np.dtype(np.float32): torch.float32, np.dtype(np.float64): torch.float64}.get(
+            np.dtype(dtype)
+        )
+    if dtype not in (torch.float32, torch.float64):
+        raise ValueError(f"unsupported dtype {dtype}, use float32 or float64")
+    return dtype
+
+
+def m4p_weights(t: torch.Tensor) -> torch.Tensor:
+    """M4' weights of the nodes at offsets -1, 0, 1, 2 from floor(x); see vicflow.advect."""
+    t2 = t * t
+    t3 = t2 * t
+    return torch.stack(
+        [
+            0.5 * (-t3 + 2 * t2 - t),
+            1.5 * t3 - 2.5 * t2 + 1,
+            -1.5 * t3 + 2 * t2 + 0.5 * t,
+            0.5 * (t3 - t2),
+        ]
+    )
+
+
+def interpolate(
+    fields: torch.Tensor,
+    dx: torch.Tensor,
+    dy: torch.Tensor,
+    ix: torch.Tensor | int = 0,
+    iy: torch.Tensor | int = 0,
+) -> torch.Tensor:
+    """M4' interpolation of periodic fields ``(k, nx, ny)`` at ``(ix + dx, iy + dy)``.
+
+    Positions are in grid-index units, split into integer node indices
+    ``ix, iy`` and float offsets ``dx, dy`` so that small offsets from far
+    nodes keep their precision. With the default ``ix = iy = 0``, ``dx, dy``
+    are absolute positions.
+    """
+    k, nx, ny = fields.shape
+    flat = fields.reshape(k, nx * ny)
+    fx = torch.floor(dx)
+    fy = torch.floor(dy)
+    wx = m4p_weights(dx - fx)
+    wy = m4p_weights(dy - fy)
+    x0 = ix + fx.to(torch.int64) - 1
+    y0 = iy + fy.to(torch.int64) - 1
+    cols = [(y0 + b) % ny for b in range(4)]
+
+    out = torch.zeros((k, *dx.shape), dtype=fields.dtype, device=fields.device)
+    for a in range(4):
+        row = ((x0 + a) % nx) * ny
+        for b in range(4):
+            out += (wx[a] * wy[b]) * flat[:, row + cols[b]]
+    return out
+
+
+class TorchBackend:
+    name = "torch"
+
+    def __init__(self, grid: Grid, poisson: Scheme, dtype=None, device=None) -> None:
+        self.device = default_device() if device is None else torch.device(device)
+        self.dtype = as_torch_dtype(dtype)
+        if self.device.type == "mps" and self.dtype == torch.float64:
+            raise ValueError("Apple's MPS backend has no float64: use dtype=np.float32")
+        self.grid = grid
+
+        # Fourier symbols: computed in float64 by the NumPy solver, then moved over
+        ref = PeriodicPoisson(grid, poisson)
+        cdtype = torch.complex64 if self.dtype == torch.float32 else torch.complex128
+        self._u_sym = torch.as_tensor(ref._u, dtype=cdtype, device=self.device)
+        self._v_sym = torch.as_tensor(ref._v, dtype=cdtype, device=self.device)
+
+        # integer node indices
+        ix = torch.arange(grid.nx, device=self.device)
+        iy = torch.arange(grid.ny, device=self.device)
+        self._ix, self._iy = torch.meshgrid(ix, iy, indexing="ij")
+
+        self._fused_advect = self._find_fused_kernel()
+        self._use_fused = self._fused_advect is not None
+
+    @property
+    def fused_kernel_name(self) -> str | None:
+        """``"triton"``, ``"metal"`` or None when only plain PyTorch is available."""
+        if self._fused_advect is None:
+            return None
+        return self._fused_advect.__module__.rsplit(".", 1)[-1].removesuffix("_advect")
+
+    @property
+    def use_fused_kernel(self) -> bool:
+        return self._use_fused
+
+    @use_fused_kernel.setter
+    def use_fused_kernel(self, value: bool) -> None:
+        if value and self._fused_advect is None:
+            raise ValueError(f"no fused advection kernel for {self.device} in {self.dtype}")
+        self._use_fused = bool(value)
+
+    def _find_fused_kernel(self):
+        """The native advection kernel for this device, or None to use plain PyTorch."""
+        if self.dtype != torch.float32 or self.device.type not in ("cuda", "mps"):
+            return None  # no kernel is expected: no warning
+        try:
+            if self.device.type == "cuda":
+                from .kernels import triton_advect as module
+            else:
+                from .kernels import metal_advect as module
+            kernel = module.advect
+            # compile it now on a small case and compare with plain PyTorch, so
+            # that a toolchain or ABI problem shows up here as a fallback rather
+            # than as an exception or wrong results in the middle of a run
+            error = self._check_kernel(kernel)
+        except Exception as e:
+            reason = f"{e!r}"
+        else:
+            if error <= 1e-4:
+                return kernel
+            reason = f"relative error {error:.1e} against PyTorch"
+        warnings.warn(
+            f"fused advection kernel unavailable on {self.device} ({reason}); "
+            "the advection runs in plain PyTorch, about 20 times slower",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        return None
+
+    def _check_kernel(self, kernel) -> float:
+        """Relative difference between a kernel and the PyTorch path on a random case."""
+        nx, ny = 16, 32  # rectangular; multiples of 16 like most grids (one Triton compile)
+        g = torch.Generator().manual_seed(0)
+        rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(7)]
+        fields, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]
+        args = (fields[None], (u, v), (u1, v1), (u2, v2), 1.5)  # up to ~2 cells
+        out = kernel(*args)
+        ix, iy = torch.meshgrid(torch.arange(nx), torch.arange(ny), indexing="ij")
+        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device))
+        return float((out - ref).abs().max() / ref.abs().max())
+
+    def _on_device_float32(self, *tensors) -> bool:
+        dev = self.device
+        return all(
+            t.dtype == torch.float32
+            and t.device.type == dev.type
+            and (dev.index is None or t.device.index == dev.index)
+            for t in tensors
+            if t is not None
+        )
+
+    def asarray(self, a) -> torch.Tensor:
+        """A new tensor of this backend's dtype and device, from an array or a tensor."""
+        if isinstance(a, torch.Tensor):
+            return a.detach().to(device=self.device, dtype=self.dtype, copy=True)
+        return torch.tensor(np.asarray(a), dtype=self.dtype, device=self.device)  # a copy
+
+    def to_numpy(self, a: torch.Tensor) -> np.ndarray:
+        return a.detach().to("cpu", copy=True).numpy()
+
+    def velocity(self, omega: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        w = torch.fft.rfft2(omega)
+        u = torch.fft.irfft2(w * self._u_sym, s=omega.shape)
+        v = torch.fft.irfft2(w * self._v_sym, s=omega.shape)
+        return u, v
+
+    def diffuse(self, field: torch.Tensor, nu: float, dt: float, h: float) -> torch.Tensor:
+        if nu <= 0:
+            return field.clone()
+        mult = dt * nu / h**2
+        nsub = 1 + int(mult / MAX_DIFFUSION_NUMBER)
+        m = mult / nsub
+        f = field.clone()
+        for _ in range(nsub):
+            lap = (
+                torch.roll(f, 1, 0)
+                + torch.roll(f, -1, 0)
+                + torch.roll(f, 1, 1)
+                + torch.roll(f, -1, 1)
+                - 4 * f
+            )
+            f += m * lap
+        return f
+
+    def _advect_pytorch(
+        self,
+        fields: torch.Tensor,
+        vel_now: Velocity,
+        vel_mid: Velocity,
+        vel_end: Velocity,
+        s: float,
+        ix: torch.Tensor | None = None,
+        iy: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """RK4 backtrace from every node, then M4' interpolation of the fields.
+
+        Same arguments as the fused kernels: velocities at t, t + dt/2 and
+        t + dt, and ``s = dt / h``. Works with displacements from the nodes.
+        """
+        if ix is None or iy is None:
+            ix, iy = self._ix, self._iy
+        now, mid = torch.stack(vel_now), torch.stack(vel_mid)
+        k1 = vel_end
+        k2 = interpolate(mid, -0.5 * s * k1[0], -0.5 * s * k1[1], ix, iy)
+        k3 = interpolate(mid, -0.5 * s * k2[0], -0.5 * s * k2[1], ix, iy)
+        k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy)
+        dx = -s * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6
+        dy = -s * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
+        return interpolate(fields, dx, dy, ix, iy)
+
+    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None):
+        vel_now = (u, v)
+        if u_prev is None or v_prev is None:
+            vel_mid = vel_end = vel_now
+        else:
+            vel_end = (2 * u - u_prev, 2 * v - v_prev)
+            vel_mid = (1.5 * u - 0.5 * u_prev, 1.5 * v - 0.5 * v_prev)
+        if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
+            return self._fused_advect(fields, vel_now, vel_mid, vel_end, dt / h)
+        return self._advect_pytorch(fields, vel_now, vel_mid, vel_end, dt / h)

@@ -6,10 +6,9 @@ from typing import Literal
 
 import numpy as np
 
-from .advect import advect
-from .diffusion import diffuse
+from .backends import BackendName, get_backend
 from .grid import Grid
-from .poisson import PeriodicPoisson, Scheme
+from .poisson import Scheme
 
 
 class Simulation:
@@ -29,7 +28,11 @@ class Simulation:
     order, and the energy follows the physical viscous decay at any time step.
     Order 1 is the default so that results match vic2d.
 
-    This is the NumPy reference implementation: clear rather than fast.
+    ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
+    CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
+    automatically unless ``device`` is given; float32 by default). The fields
+    ``vorticity``, ``u`` and ``v`` are arrays of that backend; use
+    ``to_numpy`` to get NumPy copies.
     """
 
     def __init__(
@@ -42,11 +45,12 @@ class Simulation:
         freestream: tuple[float, float] = (0.0, 0.0),
         poisson: Scheme = "fd2",
         time_order: Literal[1, 2] = 1,
-        dtype: np.dtype | type = np.float64,
+        backend: BackendName = "numpy",
+        device: str | None = None,
+        dtype: np.dtype | type | None = None,
     ) -> None:
-        vorticity = np.array(vorticity, dtype=dtype)
-        if vorticity.shape != grid.shape:
-            raise ValueError(f"vorticity has shape {vorticity.shape}, grid is {grid.shape}")
+        if np.shape(vorticity) != grid.shape:
+            raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
         if time_order not in (1, 2):
             raise ValueError(f"time_order must be 1 or 2, got {time_order!r}")
         self.grid = grid
@@ -54,24 +58,24 @@ class Simulation:
         self.dt = float(dt)
         self.freestream = (float(freestream[0]), float(freestream[1]))
         self.time_order = time_order
-        self.poisson = PeriodicPoisson(grid, poisson)
-        self.vorticity = vorticity
+        self.backend = get_backend(backend, grid, poisson, dtype, device)
+        self.vorticity = self.backend.asarray(vorticity)
         self.time = 0.0
         self.step_count = 0
         self._update_velocity()
-        self._u_prev: np.ndarray | None = None
-        self._v_prev: np.ndarray | None = None
+        self._u_prev = None
+        self._v_prev = None
 
     def _update_velocity(self) -> None:
-        u, v = self.poisson.velocity(self.vorticity)
+        u, v = self.backend.velocity(self.vorticity)
         self.u = u + self.freestream[0]
         self.v = v + self.freestream[1]
 
     def step(self) -> None:
-        w = diffuse(self.vorticity, self.viscosity, self.dt, self.grid.h)
-        self.vorticity = advect(
-            w[np.newaxis], self.u, self.v, self.dt, self.grid.h, self._u_prev, self._v_prev
-        )[0]
+        b, h = self.backend, self.grid.h
+        w = b.diffuse(self.vorticity, self.viscosity, self.dt, h)
+        fields = b.advect(w[None], self.u, self.v, self.dt, h, self._u_prev, self._v_prev)
+        self.vorticity = fields[0]
         if self.time_order == 2:
             self._u_prev, self._v_prev = self.u, self.v
         self._update_velocity()
@@ -82,12 +86,16 @@ class Simulation:
         for _ in range(steps):
             self.step()
 
+    def to_numpy(self, array) -> np.ndarray:
+        """A NumPy copy of one of the simulation's arrays (e.g. ``sim.vorticity``)."""
+        return self.backend.to_numpy(array)
+
     def kinetic_energy(self) -> float:
         """Kinetic energy per unit area, 0.5 * mean(u^2 + v^2), as in vic2d's stat.dat."""
-        return 0.5 * float(np.mean(self.u**2 + self.v**2))
+        return 0.5 * float((self.u**2 + self.v**2).mean())
 
     def max_vorticity(self) -> float:
-        return float(np.abs(self.vorticity).max())
+        return float(abs(self.vorticity).max())
 
     def max_speed(self) -> float:
-        return float(np.sqrt(self.u**2 + self.v**2).max())
+        return float((self.u**2 + self.v**2).max()) ** 0.5
