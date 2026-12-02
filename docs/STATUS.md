@@ -40,14 +40,15 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-Nothing. Next session: start step 1 below on a new branch `feat/walls` from `dev`.
+- Branch `feat/walls` (step 1 below): no-slip walls on any axis, in NumPy, PyTorch and both
+  kernels. Matches vic2d's `ellipse` case (energy to 1e-5 over 100 steps, vorticity to the
+  16-bit precision of the images). Tests pass on MPS and CUDA. Left before merging: a review,
+  then merge `--no-ff` into `dev`. The user approved walls, then density, then color.
 
 ## Next steps, in order
 
-1. **Walls** (needed for every target image): non-periodic boundaries, Poisson with ψ = 0 by DST
-   (and DST in y + FFT in x for channels), no-slip wall vorticity (vic2d `create_boundary_vorticity_2d`),
-   M4′ reflection at walls. Validate against `tests/reference/data/ellipse` (walls all round). NumPy
-   reference first, then torch and kernels.
+1. **Walls**: done on `feat/walls`, see above. Not done: moving walls (lid-driven cavity, vic2d
+   `wallvel`), slip walls.
 2. **Density / temperature + baroclinic vorticity** (Boussinesq, vic2d `create_baroclinic_vorticity_2d`).
    Validate against `tests/reference/data/rti` (periodic x, walls y).
 3. **Color**: RGB as passive scalars, advected by the same kernel (k fields); image input/output.
@@ -57,7 +58,9 @@ Nothing. Next session: start step 1 below on a new branch `feat/walls` from `dev
 6. **Scene files (TOML) and CLI**, output directory with provenance (scene copy, version, seed),
    rendering separate from simulation, real-time preview. See `docs/legacy-audit.md` §5.
 7. **Performance** once advection is fused: at 4096² on the RTX, FFTs (~4 ms) and the roll-based
-   diffusion (~4 ms) dominate; fuse the diffusion or make it spectral.
+   diffusion (~4 ms) dominate; fuse the diffusion or make it spectral. With walls, the Poisson
+   solve runs on the odd extension (twice the size per walled axis): a 4096² box takes 33 ms per
+   step against 10.6 ms periodic. A real DST/DCT of size n, or a fused extension, would help.
 8. Optional: M4′ limiter (clip to the 16 neighbours' range) against blow-ups; Oklab color advection.
 
 ## Findings to keep in mind
@@ -69,6 +72,15 @@ Nothing. Next session: start step 1 below on a new branch `feat/walls` from `dev
   steps (+10 %/unit time at 1.4 cells/step). `time_order=2` removes it; default stays 1 to match vic2d.
 - vic2d `stat.dat`: line k is the state after k + 1 steps, while its time column shows k·dt.
 - vic2d grids have n + 1 nodes per side; on periodic axes the last node duplicates the first.
+  vicflow's `Grid(nx, ny, x_boundary, y_boundary)` counts cells: n nodes on a periodic axis,
+  n + 1 on a walled one (wall nodes included).
+- vic2d walls: ψ = 0 on wall nodes, velocity zero there, wall vorticity from one-sided
+  derivatives of the velocity (set before diffusion and again after advection), a wall
+  diffusion stencil `-f2 + 6 f1 - 5 f0` (not a consistent Laplacian, kept for fidelity), and
+  M4′ reads mirror nodes beyond a wall, without sign change. vicflow reproduces all of it.
+- vic2d with a periodic axis and walls on the other subtracts the mean velocity along the
+  periodic axis, wall nodes included, before imposing no-slip; vicflow does not (to check with
+  the `rti` case in step 2).
 - Apple MPS has no float64. PyPI torch 2.15 wheels need CUDA 13 drivers (≥ 580).
 - In float32, never compute absolute grid positions: near index n they are only known to n·2⁻²⁴
   cells. Work with integer node indices plus small float offsets (see `torch_backend.py`), and

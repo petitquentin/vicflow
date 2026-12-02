@@ -66,20 +66,29 @@ def both_paths(backend, *args, fused=True):
 
 
 def random_flow(backend, grid, max_cells):
-    """A smooth periodic velocity field and the dt that moves fluid up to max_cells cells."""
+    """A smooth velocity field and the dt that moves fluid up to max_cells cells."""
     n = max(grid.shape)
-    w = smooth_random_vorticity(n)[: grid.nx, : grid.ny]
+    w = smooth_random_vorticity(n)[: grid.shape[0], : grid.shape[1]]
     u, v = backend.velocity(backend.asarray(w))
     dt = max_cells * grid.h / float(torch.sqrt(u**2 + v**2).max())
     return u, v, dt
 
 
-# 96x64 is rectangular; 37x53 and 53x37 are rectangular both ways and their
-# node counts are not multiples of the kernel block size (partial last block)
-@pytest.mark.parametrize("shape", [(96, 64), (37, 53), (53, 37)])
+# rectangular both ways, node counts not multiples of the kernel block size
+# (partial last block), every combination of periodic axes and walls
+GRIDS = [
+    Grid(96, 64),
+    Grid(37, 53),
+    Grid(53, 37),
+    Grid(37, 53, "wall", "wall"),
+    Grid(53, 36, "periodic", "wall"),
+    Grid(36, 53, "wall", "periodic"),
+]
+
+
+@pytest.mark.parametrize("grid", GRIDS, ids=str)
 @pytest.mark.parametrize("time_order", [1, 2])
-def test_fused_advection_matches_pytorch(shape, time_order):
-    grid = Grid(*shape)
+def test_fused_advection_matches_pytorch(grid, time_order):
     backend = fused_backend(grid)
     fields = backend.asarray(np.random.default_rng(0).standard_normal((3, *grid.shape)))
     u, v, dt = random_flow(backend, grid, max_cells=6)
@@ -88,6 +97,19 @@ def test_fused_advection_matches_pytorch(shape, time_order):
     out, ref = both_paths(backend, fields, u, v, dt, grid.h, *prev)
     # float32 rounding only: an indexing error would show up as an O(1) difference
     assert np.abs(out - ref).max() < 1e-4 * np.abs(ref).max()
+
+
+def test_fused_advection_reflects_at_walls():
+    """Uniform flow 2.5 cells per step towards the bottom-left corner of a box: the
+    departure points lie beyond the opposite walls, read through mirror nodes."""
+    grid = Grid(40, 24, "wall", "wall")
+    backend = fused_backend(grid)
+    f = backend.asarray(np.random.default_rng(4).random((2, *grid.shape)))
+    ones = torch.ones(grid.shape, device=backend.device)
+    dt = 0.01
+    u, v = ones * (-2.5 * grid.h / dt), ones * (-1.5 * grid.h / dt)
+    out, ref = both_paths(backend, f, u, v, dt, grid.h)
+    np.testing.assert_allclose(out, ref, atol=1e-5)
 
 
 def test_fused_advection_wraps_around_the_domain():
@@ -152,8 +174,8 @@ def test_a_failing_or_wrong_kernel_falls_back_with_a_warning(monkeypatch):
     def broken(*args):
         raise RuntimeError("toolchain exploded")
 
-    def wrong(fields, vel_now, vel_mid, vel_end, s):  # e.g. scalars passed with the wrong ABI
-        return real(fields, vel_now, vel_mid, vel_end, -s)
+    def wrong(fields, vel_now, vel_mid, vel_end, s, walls):  # e.g. a wrong scalar ABI
+        return real(fields, vel_now, vel_mid, vel_end, -s, walls)
 
     for fake, reason in [(broken, "toolchain exploded"), (wrong, "relative error")]:
         monkeypatch.setattr(module, "advect", fake)

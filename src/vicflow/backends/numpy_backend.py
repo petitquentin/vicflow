@@ -7,7 +7,7 @@ import numpy as np
 from .. import advect as _advect
 from .. import diffusion as _diffusion
 from ..grid import Grid
-from ..poisson import PeriodicPoisson, Scheme
+from ..poisson import Poisson, Scheme
 
 
 class NumpyBackend:
@@ -16,7 +16,8 @@ class NumpyBackend:
 
     def __init__(self, grid: Grid, poisson: Scheme, dtype=None) -> None:
         self.dtype = np.dtype(np.float64 if dtype is None else dtype)
-        self._poisson = PeriodicPoisson(grid, poisson)
+        self.grid = grid
+        self._poisson = Poisson(grid, poisson)
 
     def asarray(self, a) -> np.ndarray:
         return np.array(a, dtype=self.dtype)
@@ -28,7 +29,7 @@ class NumpyBackend:
         return self._poisson.velocity(omega)
 
     def diffuse(self, field, nu, dt, h):
-        return _diffusion.diffuse(field, nu, dt, h)
+        return _diffusion.diffuse(field, nu, dt, h, self.grid.walls)
 
     def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None):
-        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev)
+        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, self.grid.walls)

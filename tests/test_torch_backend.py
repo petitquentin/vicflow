@@ -67,6 +67,42 @@ def test_float32_precision_does_not_degrade_with_grid_size(device, shape):
     assert translation_error(backend) < 2e-5
 
 
+WALLED_GRIDS = [
+    Grid(48, 32, "wall", "wall"),
+    Grid(37, 29, "periodic", "wall"),
+    Grid(29, 37, "wall", "periodic"),
+]
+
+
+def walled_run(grid, steps, **kwargs):
+    w = smooth_random_vorticity(64)[: grid.shape[0], : grid.shape[1]]
+    sim = Simulation(grid, w, viscosity=1e-3, dt=0.005, **kwargs)
+    sim.run(steps)
+    return sim
+
+
+@pytest.mark.parametrize("grid", WALLED_GRIDS, ids=str)
+@pytest.mark.parametrize("time_order", [1, 2])
+def test_torch_cpu_float64_reproduces_numpy_with_walls(grid, time_order):
+    ref = walled_run(grid, 10, time_order=time_order)
+    sim = walled_run(
+        grid, 10, time_order=time_order, backend="torch", device="cpu", dtype=np.float64
+    )
+    np.testing.assert_allclose(sim.to_numpy(sim.vorticity), ref.vorticity, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(sim.to_numpy(sim.u), ref.u, rtol=0, atol=1e-10)
+    assert sim.kinetic_energy() == pytest.approx(ref.kinetic_energy(), rel=1e-12)
+
+
+@pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
+@pytest.mark.parametrize("grid", WALLED_GRIDS, ids=str)
+def test_gpu_float32_matches_numpy_with_walls(grid):
+    ref = walled_run(grid, 20, time_order=2)
+    sim = walled_run(grid, 20, time_order=2, backend="torch")
+    w = sim.to_numpy(sim.vorticity)
+    assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()
+    assert sim.kinetic_energy() == pytest.approx(ref.kinetic_energy(), rel=1e-5)
+
+
 @pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
 @pytest.mark.parametrize("time_order", [1, 2])
 def test_gpu_float32_matches_numpy(time_order):

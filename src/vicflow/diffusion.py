@@ -1,4 +1,4 @@
-"""Diffusion on periodic grids."""
+"""Explicit diffusion, periodic or with walls."""
 
 from __future__ import annotations
 
@@ -9,12 +9,31 @@ import numpy as np
 MAX_DIFFUSION_NUMBER = 0.125
 
 
-def diffuse(field: np.ndarray, nu: float, dt: float, h: float) -> np.ndarray:
+def second_difference(f: np.ndarray, axis: int, wall: bool) -> np.ndarray:
+    """``f[i+1] - 2 f[i] + f[i-1]`` along ``axis`` (times h^2).
+
+    On a wall axis the wall nodes use vic2d's one-sided stencil
+    ``-f[2] + 6 f[1] - 5 f[0]`` (``diffuse_scalar_2d``).
+    """
+    if not wall:
+        return np.roll(f, 1, axis) + np.roll(f, -1, axis) - 2 * f
+    g = np.moveaxis(f, axis, 0)
+    d = np.empty_like(g)
+    d[1:-1] = g[2:] + g[:-2] - 2 * g[1:-1]
+    d[0] = -g[2] + 6 * g[1] - 5 * g[0]
+    d[-1] = -g[-3] + 6 * g[-2] - 5 * g[-1]
+    return np.moveaxis(d, 0, axis)
+
+
+def diffuse(
+    field: np.ndarray, nu: float, dt: float, h: float, walls: tuple[bool, bool] = (False, False)
+) -> np.ndarray:
     """Explicit 5-point diffusion over one time step.
 
     The step is split into as many equal sub-steps as needed to keep the
     diffusion number below ``MAX_DIFFUSION_NUMBER`` (vic2d's
-    ``diffuse_scalar_2d``). Returns a new array.
+    ``diffuse_scalar_2d``). ``walls`` tells which axes are walled (see
+    ``second_difference``). Returns a new array.
     """
     if nu <= 0:
         return field.copy()
@@ -23,12 +42,5 @@ def diffuse(field: np.ndarray, nu: float, dt: float, h: float) -> np.ndarray:
     m = mult / nsub
     f = field.copy()
     for _ in range(nsub):
-        lap = (
-            np.roll(f, 1, axis=0)
-            + np.roll(f, -1, axis=0)
-            + np.roll(f, 1, axis=1)
-            + np.roll(f, -1, axis=1)
-            - 4 * f
-        )
-        f += m * lap
+        f += m * (second_difference(f, 0, walls[0]) + second_difference(f, 1, walls[1]))
     return f
