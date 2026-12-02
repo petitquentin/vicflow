@@ -1,0 +1,18 @@
+== vic2d
+	Percent of CPU this job got: 2837%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 41:28.87
+	Maximum resident set size (kbytes): 1341384
+GPU: max memory.used 10 MiB, mean util 0 %
+vic2d stat.dat: mean step 271.823 s over 8 steps (from step 2), last max|u| 0.000272505
+== vicflow_cpu
+RESULT {"init_s": 4.308530569076538, "total_s": 140.6210422515869, "step_s_mean": 13.678148627281189, "step_s_first": 13.254932403564453, "max_speed": 0.00027287948995418623, "threads": 32, "fused_kernel": null, "rss_gib": 6.140392303466797}
+	Percent of CPU this job got: 2540%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:20.89
+	Maximum resident set size (kbytes): 6438668
+GPU: max memory.used 10 MiB, mean util 0 %
+== vicflow_gpu
+RESULT {"init_s": 4.301730394363403, "total_s": 4.830413103103638, "step_s_mean": 0.052334487438201904, "step_s_first": 0.057821035385131836, "max_speed": 0.00027288485387380547, "threads": 32, "fused_kernel": "triton", "rss_gib": 3.8131256103515625, "gpu_alloc_gib": 3.000735282897949, "gpu_reserved_gib": 4.02734375, "sms": 76}
+	Percent of CPU this job got: 246%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:05.06
+	Maximum resident set size (kbytes): 3998352
+GPU: max memory.used 4420 MiB, mean util 13 %

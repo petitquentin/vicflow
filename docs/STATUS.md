@@ -94,6 +94,18 @@ Commits `c0690ee` (feature), `150c8ec` (review fixes; the review found no correc
   grid. vic2d writes 8-bit color with a factor 256 instead of 255 (outputs ~0.4 % too bright);
   vicflow uses 255.
 
+## Benchmark against vic2d (for a possible paper)
+
+`benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`): Mark Stock's img19 recipe at
+4096² (walls, density, RGB, `-cn 50`, 10 steps), vic2d vs vicflow CPU vs vicflow GPU on
+the RTX machine, 2026-12-02, two runs. Scripts, raw logs, `README.md` in English (method, versions,
+results, limitations) and `comparison.png`. Per step: vic2d 272 s and 495 s (the two runs!),
+vicflow CPU 13.7 s, GPU 52 ms; peak host memory 1.3 / 6.2 / 3.8 GiB, GPU 4.3 GiB. Final fields:
+CPU and GPU agree to float32 rounding; vicflow vs vic2d vorticity within 2.4 % of max |ω| at a
+few stripe interfaces (rms 8e-4; not investigated). **A laptop measurement: redo it on a
+server** (list in that README) before quoting it anywhere. Keep future benchmarks in
+`benchmarks/` the same way, in English, with raw data.
+
 ## Next steps, in order
 
 1. **Walls**: done, merged into `dev` (`96db5fa`, `6ad48ab`, `33ee8ab`). Matches vic2d's
@@ -166,6 +178,11 @@ Commits `c0690ee` (feature), `150c8ec` (review fixes; the review found no correc
 
 ## Not verified yet
 
+- Performance against vic2d on a server (dual-socket CPU, data-center GPU), several sizes and
+  thread counts, repeated runs: so far only one laptop (`benchmarks/vic2d-comparison/`), where
+  vic2d's step time varied 1.8× between two identical runs.
+- Why vicflow and vic2d differ by up to 2.4 % of max |ω| at a few sharp stripe interfaces after
+  10 steps of the img19 recipe at 4096² (earlier reference cases matched to image precision).
 - ROCm (AMD GPUs).
 - CUDA with torch 2.15 / Triton 3.9 (the versions in `uv.lock`): no available machine runs them
   on a GPU; CUDA was validated with torch 2.14.1+cu126 / Triton 3.8.
