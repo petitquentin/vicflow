@@ -2,11 +2,11 @@
 
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
-> **Status: early development.** What exists today is the solver on doubly
-> periodic domains, validated against vic2d, with a NumPy reference backend
-> and a PyTorch backend (CUDA, Apple Silicon, CPU) whose advection runs as a
-> fused native kernel on GPUs (Triton, Metal). Walls, density, color and
-> scene files come next.
+> **Status: early development.** What exists today is the solver on
+> periodic domains and between no-slip walls, validated against vic2d, with a
+> NumPy reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU)
+> whose advection runs as a fused native kernel on GPUs (Triton, Metal).
+> Density, color and scene files come next.
 
 ## Method
 
@@ -16,6 +16,11 @@ The flow is described by its vorticity ω. Each time step:
 2. advects it semi-Lagrangially: every grid node traces its fluid back with
    RK4 and interpolates ω there with the 4th-order M4′ kernel,
 3. recovers the velocity by solving ∇²ψ = −ω with FFTs, u = ∂ψ/∂y, v = −∂ψ/∂x.
+
+Each axis is periodic or bounded by no-slip walls. Walls carry ψ = 0 (a sine
+transform, done as an FFT of the odd extension), and create vorticity: at
+every step the wall vorticity is set from the slip velocity next to it, then
+diffuses into the fluid.
 
 This is vic2d's scheme; its low numerical diffusion is what makes
 Reynolds numbers in the millions possible.
@@ -33,6 +38,13 @@ vorticity = np.sin(2 * np.pi * x) * np.sin(2 * np.pi * y)
 sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01)
 sim.run(100)
 print(sim.time, sim.kinetic_energy())
+```
+
+A box with walls all round, or a channel periodic in x:
+
+```python
+box = Grid.square(256, "wall")  # 257 x 257 nodes, wall nodes included
+channel = Grid(512, 128, "periodic", "wall")  # 512 x 129 nodes
 ```
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick

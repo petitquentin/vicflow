@@ -1,6 +1,6 @@
 import numpy as np
 
-from vicflow import Grid, PeriodicPoisson
+from vicflow import Grid, Poisson
 
 
 def laplacian_5pt(f, h):
@@ -20,7 +20,7 @@ def test_fd2_inverts_the_5_point_laplacian_exactly():
     psi -= psi.mean()
     omega = -laplacian_5pt(psi, grid.h)
 
-    solver = PeriodicPoisson(grid, "fd2")
+    solver = Poisson(grid, "fd2")
     np.testing.assert_allclose(solver.streamfunction(omega), psi, atol=1e-9)
     u, v = solver.velocity(omega)
     np.testing.assert_allclose(u, central_diff(psi, 1, grid.h), atol=1e-8)
@@ -39,7 +39,7 @@ def sine_mode(n):
 
 def test_spectral_is_exact_for_resolved_modes():
     omega, u_exact, v_exact = sine_mode(32)
-    u, v = PeriodicPoisson(Grid.square(32), "spectral").velocity(omega)
+    u, v = Poisson(Grid.square(32), "spectral").velocity(omega)
     np.testing.assert_allclose(u, u_exact, atol=1e-10)
     np.testing.assert_allclose(v, v_exact, atol=1e-10)
 
@@ -48,12 +48,12 @@ def test_fd2_converges_at_second_order():
     errors = []
     for n in (32, 64):
         omega, u_exact, _ = sine_mode(n)
-        u, _ = PeriodicPoisson(Grid.square(n), "fd2").velocity(omega)
+        u, _ = Poisson(Grid.square(n), "fd2").velocity(omega)
         errors.append(np.abs(u - u_exact).max())
     assert 3.5 < errors[0] / errors[1] < 4.5
 
 
 def test_velocity_keeps_float32():
     omega, _, _ = sine_mode(16)
-    u, v = PeriodicPoisson(Grid.square(16)).velocity(omega.astype(np.float32))
+    u, v = Poisson(Grid.square(16)).velocity(omega.astype(np.float32))
     assert u.dtype == v.dtype == np.float32

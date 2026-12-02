@@ -21,9 +21,17 @@ BLOCK = 256
 
 
 @triton.jit
-def _wrap(i, n):
-    r = i % n
-    return tl.where(r < 0, r + n, r)
+def _index(i, n, WALL: tl.constexpr):
+    """Wrap (periodic) or reflect about both walls (WALL) a node index; n nodes."""
+    if WALL:
+        period = 2 * (n - 1)
+        r = i % period
+        r = tl.where(r < 0, r + period, r)
+        r = tl.where(r >= n, period - r, r)
+    else:
+        r = i % n
+        r = tl.where(r < 0, r + n, r)
+    return r
 
 
 @triton.jit
@@ -49,7 +57,7 @@ def _row(ptr, row, y0, y1, y2, y3, wy0, wy1, wy2, wy3):
 
 
 @triton.jit
-def _interp(ptr, ix, iy, dx, dy, nx, ny):
+def _interp(ptr, ix, iy, dx, dy, nx, ny, WX: tl.constexpr, WY: tl.constexpr):
     """M4' interpolation of one periodic (nx, ny) field at (ix + dx, iy + dy).
 
     ix, iy are integer node indices and dx, dy float offsets in cells: a small
@@ -61,14 +69,14 @@ def _interp(ptr, ix, iy, dx, dy, nx, ny):
     wy0, wy1, wy2, wy3 = _m4p(dy - fy)
     x0 = ix + fx.to(tl.int32) - 1
     y0 = iy + fy.to(tl.int32) - 1
-    y1 = _wrap(y0 + 1, ny)
-    y2 = _wrap(y0 + 2, ny)
-    y3 = _wrap(y0 + 3, ny)
-    y0 = _wrap(y0, ny)
-    r0 = _row(ptr, _wrap(x0, nx) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
-    r1 = _row(ptr, _wrap(x0 + 1, nx) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
-    r2 = _row(ptr, _wrap(x0 + 2, nx) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
-    r3 = _row(ptr, _wrap(x0 + 3, nx) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
+    y1 = _index(y0 + 1, ny, WY)
+    y2 = _index(y0 + 2, ny, WY)
+    y3 = _index(y0 + 3, ny, WY)
+    y0 = _index(y0, ny, WY)
+    r0 = _row(ptr, _index(x0, nx, WX) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
+    r1 = _row(ptr, _index(x0 + 1, nx, WX) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
+    r2 = _row(ptr, _index(x0 + 2, nx, WX) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
+    r3 = _row(ptr, _index(x0 + 3, nx, WX) * ny, y0, y1, y2, y3, wy0, wy1, wy2, wy3)
     return wx0 * r0 + wx1 * r1 + wx2 * r2 + wx3 * r3
 
 
@@ -86,6 +94,8 @@ def _advect_kernel(
     nx,
     ny,
     N_FIELDS: tl.constexpr,
+    WX: tl.constexpr,  # walls on the x axis (else periodic)
+    WY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -98,18 +108,18 @@ def _advect_kernel(
     # displacements from the node, not absolute positions (see torch_backend)
     k1u = tl.load(u_end + offs)
     k1v = tl.load(v_end + offs)
-    k2u = _interp(u_mid, ix, iy, -0.5 * s * k1u, -0.5 * s * k1v, nx, ny)
-    k2v = _interp(v_mid, ix, iy, -0.5 * s * k1u, -0.5 * s * k1v, nx, ny)
-    k3u = _interp(u_mid, ix, iy, -0.5 * s * k2u, -0.5 * s * k2v, nx, ny)
-    k3v = _interp(v_mid, ix, iy, -0.5 * s * k2u, -0.5 * s * k2v, nx, ny)
-    k4u = _interp(u_now, ix, iy, -s * k3u, -s * k3v, nx, ny)
-    k4v = _interp(v_now, ix, iy, -s * k3u, -s * k3v, nx, ny)
+    k2u = _interp(u_mid, ix, iy, -0.5 * s * k1u, -0.5 * s * k1v, nx, ny, WX, WY)
+    k2v = _interp(v_mid, ix, iy, -0.5 * s * k1u, -0.5 * s * k1v, nx, ny, WX, WY)
+    k3u = _interp(u_mid, ix, iy, -0.5 * s * k2u, -0.5 * s * k2v, nx, ny, WX, WY)
+    k3v = _interp(v_mid, ix, iy, -0.5 * s * k2u, -0.5 * s * k2v, nx, ny, WX, WY)
+    k4u = _interp(u_now, ix, iy, -s * k3u, -s * k3v, nx, ny, WX, WY)
+    k4v = _interp(v_now, ix, iy, -s * k3u, -s * k3v, nx, ny, WX, WY)
     dx = -s * (k1u + 2.0 * k2u + 2.0 * k3u + k4u) / 6.0
     dy = -s * (k1v + 2.0 * k2v + 2.0 * k3v + k4v) / 6.0
 
     n64 = n.to(tl.int64)  # k * n can exceed 2^31 with several fields
     for f in tl.static_range(N_FIELDS):
-        val = _interp(fields + f * n64, ix, iy, dx, dy, nx, ny)
+        val = _interp(fields + f * n64, ix, iy, dx, dy, nx, ny, WX, WY)
         tl.store(out + f * n64 + offs, val, mask=mask)
 
 
@@ -119,8 +129,12 @@ def advect(
     vel_mid: tuple[torch.Tensor, torch.Tensor],
     vel_end: tuple[torch.Tensor, torch.Tensor],
     s: float,
+    walls: tuple[bool, bool] = (False, False),
 ) -> torch.Tensor:
-    """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``."""
+    """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``.
+
+    ``walls`` tells which axes are walled (mirror nodes), else periodic.
+    """
     k, nx, ny = fields.shape
     if nx * ny >= 2**31:
         raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")
@@ -130,5 +144,16 @@ def advect(
     grid = (triton.cdiv(nx * ny, BLOCK),)
     # Triton launches on the current CUDA device and stream: make them the tensors'
     with torch.cuda.device(fields.device):
-        _advect_kernel[grid](fields, out, *vels, float(s), nx, ny, N_FIELDS=k, BLOCK=BLOCK)
+        _advect_kernel[grid](
+            fields,
+            out,
+            *vels,
+            float(s),
+            nx,
+            ny,
+            N_FIELDS=k,
+            WX=bool(walls[0]),
+            WY=bool(walls[1]),
+            BLOCK=BLOCK,
+        )
     return out

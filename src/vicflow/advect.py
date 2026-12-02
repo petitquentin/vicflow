@@ -1,4 +1,4 @@
-"""Semi-Lagrangian advection with M4' interpolation on periodic grids.
+"""Semi-Lagrangian advection with M4' interpolation.
 
 Each node looks back along the flow: an RK4 backtrace finds where its fluid
 was one step earlier, and the advected fields are interpolated there with
@@ -12,6 +12,11 @@ the backtrace can instead extrapolate the velocity in time, which is
 second-order accurate.
 
 Positions are expressed in grid-index units: node ``(i, j)`` is at ``(i, j)``.
+
+Near a wall, the interpolation stencil reaches past the wall: like vic2d,
+it reads the mirror nodes instead (``-i`` for ``i < 0``), which interpolates
+the field's even extension across the wall. Departure points outside the
+domain are handled the same way.
 """
 
 from __future__ import annotations
@@ -39,11 +44,31 @@ def m4p_weights(t: np.ndarray) -> np.ndarray:
     )
 
 
-def interpolate(fields: np.ndarray, px: np.ndarray, py: np.ndarray) -> np.ndarray:
-    """Interpolate periodic fields at arbitrary positions.
+def node_index(i: np.ndarray, n_nodes: int, wall: bool) -> np.ndarray:
+    """Map any integer node index onto the stored nodes ``0 .. n_nodes - 1``.
+
+    Periodic: wrap around. Walls: reflect about both walls (``-i`` for
+    ``i < 0``, ``2 n - i`` beyond node ``n = n_nodes - 1``), i.e. wrap with
+    period ``2 n`` and fold back the second half.
+    """
+    if not wall:
+        return i % n_nodes
+    period = 2 * (n_nodes - 1)
+    r = i % period
+    return np.where(r >= n_nodes, period - r, r)
+
+
+def interpolate(
+    fields: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    walls: tuple[bool, bool] = (False, False),
+) -> np.ndarray:
+    """Interpolate fields at arbitrary positions.
 
     ``fields`` has shape ``(k, nx, ny)``; ``px`` and ``py`` are positions in
-    grid-index units, of any common shape. Returns shape ``(k, *px.shape)``.
+    grid-index units, of any common shape. ``walls`` tells which axes are
+    walled (else periodic). Returns shape ``(k, *px.shape)``.
     """
     _, nx, ny = fields.shape
     fx = np.floor(px)
@@ -55,9 +80,9 @@ def interpolate(fields: np.ndarray, px: np.ndarray, py: np.ndarray) -> np.ndarra
 
     out = np.zeros((fields.shape[0], *px.shape), dtype=fields.dtype)
     for a in range(4):
-        xa = (ix + a) % nx
+        xa = node_index(ix + a, nx, walls[0])
         for b in range(4):
-            yb = (iy + b) % ny
+            yb = node_index(iy + b, ny, walls[1])
             out += (wx[a] * wy[b]) * fields[:, xa, yb]
     return out
 
@@ -69,6 +94,7 @@ def backtrace_rk4(
     h: float,
     u_prev: np.ndarray | None = None,
     v_prev: np.ndarray | None = None,
+    walls: tuple[bool, bool] = (False, False),
 ) -> tuple[np.ndarray, np.ndarray]:
     """Departure points of every node after one RK4 step backwards in time.
 
@@ -94,9 +120,9 @@ def backtrace_rk4(
         vel_mid = 1.5 * vel_now - 0.5 * vel_prev  # at t + dt/2
 
     k1 = vel_end  # the nodes themselves: no interpolation needed
-    k2 = interpolate(vel_mid, x - 0.5 * s * k1[0], y - 0.5 * s * k1[1])
-    k3 = interpolate(vel_mid, x - 0.5 * s * k2[0], y - 0.5 * s * k2[1])
-    k4 = interpolate(vel_now, x - s * k3[0], y - s * k3[1])
+    k2 = interpolate(vel_mid, x - 0.5 * s * k1[0], y - 0.5 * s * k1[1], walls)
+    k3 = interpolate(vel_mid, x - 0.5 * s * k2[0], y - 0.5 * s * k2[1], walls)
+    k4 = interpolate(vel_now, x - s * k3[0], y - s * k3[1], walls)
     ubar = (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6
     vbar = (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
     return x - s * ubar, y - s * vbar
@@ -110,10 +136,11 @@ def advect(
     h: float,
     u_prev: np.ndarray | None = None,
     v_prev: np.ndarray | None = None,
+    walls: tuple[bool, bool] = (False, False),
 ) -> np.ndarray:
     """Advect fields of shape ``(k, nx, ny)`` by one time step.
 
     See ``backtrace_rk4`` for the meaning of ``u_prev, v_prev``.
     """
-    px, py = backtrace_rk4(u, v, dt, h, u_prev, v_prev)
-    return interpolate(fields, px, py)
+    px, py = backtrace_rk4(u, v, dt, h, u_prev, v_prev, walls)
+    return interpolate(fields, px, py, walls)

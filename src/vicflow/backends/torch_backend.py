@@ -31,7 +31,7 @@ import torch
 
 from ..diffusion import MAX_DIFFUSION_NUMBER
 from ..grid import Grid
-from ..poisson import PeriodicPoisson, Scheme
+from ..poisson import Poisson, Scheme
 
 Velocity = tuple[torch.Tensor, torch.Tensor]
 
@@ -71,19 +71,29 @@ def m4p_weights(t: torch.Tensor) -> torch.Tensor:
     )
 
 
+def node_index(i: torch.Tensor, n_nodes: int, wall: bool) -> torch.Tensor:
+    """Wrap (periodic) or reflect (walls) node indices; see vicflow.advect.node_index."""
+    if not wall:
+        return i % n_nodes
+    period = 2 * (n_nodes - 1)
+    r = i % period
+    return torch.where(r >= n_nodes, period - r, r)
+
+
 def interpolate(
     fields: torch.Tensor,
     dx: torch.Tensor,
     dy: torch.Tensor,
     ix: torch.Tensor | int = 0,
     iy: torch.Tensor | int = 0,
+    walls: tuple[bool, bool] = (False, False),
 ) -> torch.Tensor:
-    """M4' interpolation of periodic fields ``(k, nx, ny)`` at ``(ix + dx, iy + dy)``.
+    """M4' interpolation of fields ``(k, nx, ny)`` at ``(ix + dx, iy + dy)``.
 
     Positions are in grid-index units, split into integer node indices
     ``ix, iy`` and float offsets ``dx, dy`` so that small offsets from far
     nodes keep their precision. With the default ``ix = iy = 0``, ``dx, dy``
-    are absolute positions.
+    are absolute positions. ``walls`` tells which axes are walled.
     """
     k, nx, ny = fields.shape
     flat = fields.reshape(k, nx * ny)
@@ -93,14 +103,34 @@ def interpolate(
     wy = m4p_weights(dy - fy)
     x0 = ix + fx.to(torch.int64) - 1
     y0 = iy + fy.to(torch.int64) - 1
-    cols = [(y0 + b) % ny for b in range(4)]
+    cols = [node_index(y0 + b, ny, walls[1]) for b in range(4)]
 
     out = torch.zeros((k, *dx.shape), dtype=fields.dtype, device=fields.device)
     for a in range(4):
-        row = ((x0 + a) % nx) * ny
+        row = node_index(x0 + a, nx, walls[0]) * ny
         for b in range(4):
             out += (wx[a] * wy[b]) * flat[:, row + cols[b]]
     return out
+
+
+def odd_extension(f: torch.Tensor, axis: int) -> torch.Tensor:
+    """See vicflow.poisson.odd_extension."""
+    f = f.movedim(axis, 0)
+    inner = f[1:-1]
+    zero = torch.zeros_like(f[:1])
+    return torch.cat([zero, inner, zero, -inner.flip(0)]).movedim(0, axis)
+
+
+def second_difference(f: torch.Tensor, axis: int, wall: bool) -> torch.Tensor:
+    """See vicflow.diffusion.second_difference."""
+    if not wall:
+        return torch.roll(f, 1, axis) + torch.roll(f, -1, axis) - 2 * f
+    g = f.movedim(axis, 0)
+    d = torch.empty_like(g)
+    d[1:-1] = g[2:] + g[:-2] - 2 * g[1:-1]
+    d[0] = -g[2] + 6 * g[1] - 5 * g[0]
+    d[-1] = -g[-3] + 6 * g[-2] - 5 * g[-1]
+    return d.movedim(0, axis)
 
 
 class TorchBackend:
@@ -114,14 +144,15 @@ class TorchBackend:
         self.grid = grid
 
         # Fourier symbols: computed in float64 by the NumPy solver, then moved over
-        ref = PeriodicPoisson(grid, poisson)
+        ref = Poisson(grid, poisson)
+        self._extended_shape = ref.extended_shape
         cdtype = torch.complex64 if self.dtype == torch.float32 else torch.complex128
         self._u_sym = torch.as_tensor(ref._u, dtype=cdtype, device=self.device)
         self._v_sym = torch.as_tensor(ref._v, dtype=cdtype, device=self.device)
 
         # integer node indices
-        ix = torch.arange(grid.nx, device=self.device)
-        iy = torch.arange(grid.ny, device=self.device)
+        ix = torch.arange(grid.shape[0], device=self.device)
+        iy = torch.arange(grid.shape[1], device=self.device)
         self._ix, self._iy = torch.meshgrid(ix, iy, indexing="ij")
 
         self._fused_advect = self._find_fused_kernel()
@@ -174,14 +205,18 @@ class TorchBackend:
 
     def _check_kernel(self, kernel) -> float:
         """Relative difference between a kernel and the PyTorch path on a random case."""
-        nx, ny = 16, 32  # rectangular; multiples of 16 like most grids (one Triton compile)
+        # rectangular, and of the same divisibility by 16 as most grids, so that the
+        # Triton variant checked here is the one used: 2^k nodes, 2^k + 1 on walled axes
+        wx, wy = self.grid.walls
+        nx, ny = 16 + wx, 32 + wy
         g = torch.Generator().manual_seed(0)
         rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(7)]
         fields, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]
         args = (fields[None], (u, v), (u1, v1), (u2, v2), 1.5)  # up to ~2 cells
-        out = kernel(*args)
+        walls = self.grid.walls  # the variant this backend will use
+        out = kernel(*args, walls)
         ix, iy = torch.meshgrid(torch.arange(nx), torch.arange(ny), indexing="ij")
-        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device))
+        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), walls)
         return float((out - ref).abs().max() / ref.abs().max())
 
     def _on_device_float32(self, *tensors) -> bool:
@@ -204,10 +239,14 @@ class TorchBackend:
         return a.detach().to("cpu", copy=True).numpy()
 
     def velocity(self, omega: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        for axis, wall in enumerate(self.grid.walls):
+            if wall:
+                omega = odd_extension(omega, axis)
         w = torch.fft.rfft2(omega)
-        u = torch.fft.irfft2(w * self._u_sym, s=omega.shape)
-        v = torch.fft.irfft2(w * self._v_sym, s=omega.shape)
-        return u, v
+        nx, ny = self.grid.shape
+        u = torch.fft.irfft2(w * self._u_sym, s=self._extended_shape)[:nx, :ny]
+        v = torch.fft.irfft2(w * self._v_sym, s=self._extended_shape)[:nx, :ny]
+        return u.contiguous(), v.contiguous()
 
     def diffuse(self, field: torch.Tensor, nu: float, dt: float, h: float) -> torch.Tensor:
         if nu <= 0:
@@ -216,15 +255,9 @@ class TorchBackend:
         nsub = 1 + int(mult / MAX_DIFFUSION_NUMBER)
         m = mult / nsub
         f = field.clone()
+        wx, wy = self.grid.walls
         for _ in range(nsub):
-            lap = (
-                torch.roll(f, 1, 0)
-                + torch.roll(f, -1, 0)
-                + torch.roll(f, 1, 1)
-                + torch.roll(f, -1, 1)
-                - 4 * f
-            )
-            f += m * lap
+            f += m * (second_difference(f, 0, wx) + second_difference(f, 1, wy))
         return f
 
     def _advect_pytorch(
@@ -236,6 +269,7 @@ class TorchBackend:
         s: float,
         ix: torch.Tensor | None = None,
         iy: torch.Tensor | None = None,
+        walls: tuple[bool, bool] | None = None,
     ) -> torch.Tensor:
         """RK4 backtrace from every node, then M4' interpolation of the fields.
 
@@ -244,14 +278,16 @@ class TorchBackend:
         """
         if ix is None or iy is None:
             ix, iy = self._ix, self._iy
+        if walls is None:
+            walls = self.grid.walls
         now, mid = torch.stack(vel_now), torch.stack(vel_mid)
         k1 = vel_end
-        k2 = interpolate(mid, -0.5 * s * k1[0], -0.5 * s * k1[1], ix, iy)
-        k3 = interpolate(mid, -0.5 * s * k2[0], -0.5 * s * k2[1], ix, iy)
-        k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy)
+        k2 = interpolate(mid, -0.5 * s * k1[0], -0.5 * s * k1[1], ix, iy, walls)
+        k3 = interpolate(mid, -0.5 * s * k2[0], -0.5 * s * k2[1], ix, iy, walls)
+        k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy, walls)
         dx = -s * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6
         dy = -s * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
-        return interpolate(fields, dx, dy, ix, iy)
+        return interpolate(fields, dx, dy, ix, iy, walls)
 
     def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None):
         vel_now = (u, v)
@@ -261,5 +297,6 @@ class TorchBackend:
             vel_end = (2 * u - u_prev, 2 * v - v_prev)
             vel_mid = (1.5 * u - 0.5 * u_prev, 1.5 * v - 0.5 * v_prev)
         if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
-            return self._fused_advect(fields, vel_now, vel_mid, vel_end, dt / h)
+            s, walls = dt / h, self.grid.walls
+            return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, walls)
         return self._advect_pytorch(fields, vel_now, vel_mid, vel_end, dt / h)

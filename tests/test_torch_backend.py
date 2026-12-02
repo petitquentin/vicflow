@@ -52,19 +52,58 @@ def translation_error(backend: TorchBackend, steps: int = 50) -> float:
     out = backend.asarray(f)
     u, v = (backend.asarray(c) for c in vel)
     for _ in range(steps):
-        ref = numpy_advect(ref, *vel, dt, grid.h)
+        ref = numpy_advect(ref, *vel, dt, grid.h, walls=grid.walls)
         out = backend.advect(out, u, v, dt, grid.h)
     return float(np.abs(backend.to_numpy(out) - ref).max())
 
 
+LONG_GRIDS = [Grid(16384, 4), Grid(4, 16384, "wall", "wall")]
+
+
 @pytest.mark.parametrize("device", ["cpu"] + ([ACCELERATOR] if ACCELERATOR else []))
-@pytest.mark.parametrize("shape", [(16384, 4), (4, 16384)])
-def test_float32_precision_does_not_degrade_with_grid_size(device, shape):
+@pytest.mark.parametrize("grid", LONG_GRIDS, ids=str)
+def test_float32_precision_does_not_degrade_with_grid_size(device, grid):
     """Absolute float32 positions near index 16384 are off by ~1e-3 cells (error ~1e-3 here);
     the backtrace must work with displacements from the nodes instead (error ~3e-6)."""
-    backend = TorchBackend(Grid(*shape), "fd2", np.float32, device)
+    backend = TorchBackend(grid, "fd2", np.float32, device)
     backend.use_fused_kernel = False
     assert translation_error(backend) < 2e-5
+
+
+WALLED_GRIDS = [
+    Grid(48, 32, "wall", "wall"),
+    Grid(37, 29, "periodic", "wall"),
+    Grid(29, 37, "wall", "periodic"),
+]
+
+
+def walled_run(grid, steps, **kwargs):
+    w = smooth_random_vorticity(64)[: grid.shape[0], : grid.shape[1]]
+    sim = Simulation(grid, w, viscosity=1e-3, dt=0.005, **kwargs)
+    sim.run(steps)
+    return sim
+
+
+@pytest.mark.parametrize("grid", WALLED_GRIDS, ids=str)
+@pytest.mark.parametrize("time_order", [1, 2])
+@pytest.mark.parametrize("poisson", ["fd2", "spectral"])
+def test_torch_cpu_float64_reproduces_numpy_with_walls(grid, time_order, poisson):
+    kw = {"time_order": time_order, "poisson": poisson}
+    ref = walled_run(grid, 10, **kw)
+    sim = walled_run(grid, 10, **kw, backend="torch", device="cpu", dtype=np.float64)
+    np.testing.assert_allclose(sim.to_numpy(sim.vorticity), ref.vorticity, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(sim.to_numpy(sim.u), ref.u, rtol=0, atol=1e-10)
+    assert sim.kinetic_energy() == pytest.approx(ref.kinetic_energy(), rel=1e-12)
+
+
+@pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
+@pytest.mark.parametrize("grid", WALLED_GRIDS, ids=str)
+def test_gpu_float32_matches_numpy_with_walls(grid):
+    ref = walled_run(grid, 20, time_order=2)
+    sim = walled_run(grid, 20, time_order=2, backend="torch")
+    w = sim.to_numpy(sim.vorticity)
+    assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()
+    assert sim.kinetic_energy() == pytest.approx(ref.kinetic_energy(), rel=1e-5)
 
 
 @pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")

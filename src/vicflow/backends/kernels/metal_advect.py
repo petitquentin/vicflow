@@ -16,9 +16,12 @@ SOURCE = r"""
 #include <metal_stdlib>
 using namespace metal;
 
-inline int wrap(int i, int n) {
-    int r = i % n;
-    return r < 0 ? r + n : r;
+// wrap (periodic) or reflect about both walls (wall) a node index; n nodes
+inline int node_index(int i, int n, bool wall) {
+    int period = wall ? 2 * (n - 1) : n;
+    int r = i % period;
+    if (r < 0) r += period;
+    return (wall && r >= n) ? period - r : r;
 }
 
 // M4' weights of the nodes at offsets -1, 0, 1, 2 from floor(x)
@@ -40,7 +43,7 @@ struct Stencil {
 
 // stencil at (ix + dx, iy + dy): integer node indices plus float offsets in
 // cells, so that a small offset keeps its float32 precision at any grid size
-inline Stencil stencil(int ix, int iy, float dx, float dy, int nx, int ny) {
+inline Stencil stencil(int ix, int iy, float dx, float dy, int nx, int ny, bool wx, bool wy) {
     Stencil s;
     float fx = floor(dx);
     float fy = floor(dy);
@@ -49,8 +52,8 @@ inline Stencil stencil(int ix, int iy, float dx, float dy, int nx, int ny) {
     int x0 = ix + int(fx) - 1;
     int y0 = iy + int(fy) - 1;
     for (int a = 0; a < 4; ++a) {
-        s.row[a] = wrap(x0 + a, nx) * ny;
-        s.col[a] = wrap(y0 + a, ny);
+        s.row[a] = node_index(x0 + a, nx, wx) * ny;
+        s.col[a] = node_index(y0 + a, ny, wy);
     }
     return s;
 }
@@ -79,7 +82,11 @@ kernel void advect(device const float* fields [[buffer(0)]],
                    constant long& nx_ [[buffer(9)]],      // torch passes Python ints as int64
                    constant long& ny_ [[buffer(10)]],
                    constant long& nfields [[buffer(11)]],
+                   constant long& walls_x [[buffer(12)]],  // 1: walls on this axis, 0: periodic
+                   constant long& walls_y [[buffer(13)]],
                    uint gid [[thread_position_in_grid]]) {
+    bool wx = walls_x != 0;
+    bool wy = walls_y != 0;
     int nx = int(nx_);
     int ny = int(ny_);
     int n = nx * ny;
@@ -91,19 +98,19 @@ kernel void advect(device const float* fields [[buffer(0)]],
     // displacements from the node, not absolute positions (see torch_backend)
     float k1u = u_end[i];
     float k1v = v_end[i];
-    Stencil st = stencil(ix, iy, -0.5f * s * k1u, -0.5f * s * k1v, nx, ny);
+    Stencil st = stencil(ix, iy, -0.5f * s * k1u, -0.5f * s * k1v, nx, ny, wx, wy);
     float k2u = gather(u_mid, st);
     float k2v = gather(v_mid, st);
-    st = stencil(ix, iy, -0.5f * s * k2u, -0.5f * s * k2v, nx, ny);
+    st = stencil(ix, iy, -0.5f * s * k2u, -0.5f * s * k2v, nx, ny, wx, wy);
     float k3u = gather(u_mid, st);
     float k3v = gather(v_mid, st);
-    st = stencil(ix, iy, -s * k3u, -s * k3v, nx, ny);
+    st = stencil(ix, iy, -s * k3u, -s * k3v, nx, ny, wx, wy);
     float k4u = gather(u_now, st);
     float k4v = gather(v_now, st);
     float dx = -s * (k1u + 2.0f * k2u + 2.0f * k3u + k4u) / 6.0f;
     float dy = -s * (k1v + 2.0f * k2v + 2.0f * k3v + k4v) / 6.0f;
 
-    st = stencil(ix, iy, dx, dy, nx, ny);
+    st = stencil(ix, iy, dx, dy, nx, ny, wx, wy);
     for (long f = 0; f < nfields; ++f) {
         long base = f * long(n);  // k * n can exceed 2^31 with several fields
         out[base + i] = gather(fields + base, st);
@@ -127,13 +134,18 @@ def advect(
     vel_mid: tuple[torch.Tensor, torch.Tensor],
     vel_end: tuple[torch.Tensor, torch.Tensor],
     s: float,
+    walls: tuple[bool, bool] = (False, False),
 ) -> torch.Tensor:
-    """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``."""
+    """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``.
+
+    ``walls`` tells which axes are walled (mirror nodes), else periodic.
+    """
     k, nx, ny = fields.shape
     if nx * ny >= 2**31:
         raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")
     fields = fields.contiguous()
     out = torch.empty_like(fields)
     vels = [t.contiguous() for t in (*vel_now, *vel_mid, *vel_end)]
-    _lib().advect(fields, out, *vels, float(s), nx, ny, k, threads=nx * ny)
+    wx, wy = (int(bool(w)) for w in walls)
+    _lib().advect(fields, out, *vels, float(s), nx, ny, k, wx, wy, threads=nx * ny)
     return out
