@@ -9,7 +9,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 |---|---|
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
-| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density` | Merged into `dev`; can be deleted. |
+| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -38,20 +38,21 @@ The legacy binary used as an oracle is built from the fork:
    Step times (time_order=1): RTX 5000 Ada 1024² 0.32 ms, 4096² 10 ms, 8192² 43 ms;
    Apple M5 (Metal) 1024² 2.2 ms, 4096² 45 ms. vic2d: ~140 ms at 1024² on the M5.
 
+8. **M4′ limiter**: done, merged into `dev` (`b6898cb`, `1aca7e0`). `Simulation(limiter=
+   "none" | "scalars" | "all")`: each interpolated value of the limited fields is clipped to the
+   range of the 4 nodes of its cell (Bermejo & Staniforth 1992); `"scalars"` limits the density
+   (and later colors) but not the vorticity. Implemented in NumPy (`advect.interpolate(...,
+   limit_from)`), the PyTorch path and both kernels; the start-up kernel check covers it. Default
+   `"none"` (vic2d has none). 512×256 Rayleigh-Taylor (ν = κ = 1e-6, t = 3): density range ±9.5
+   and striping without, ±1.02 with (the rest comes from vic2d's non-monotone wall diffusion
+   stencil; exactly ±1 with κ = 0). Cost at 4096² on the RTX: none measurable, 18.65 vs
+   18.59 ms/step (`benchmarks/step_time.py --sizes 4096 --configs torch:cuda --density --limiter
+   none|scalars`). Reviewed: the kernels now keep NaNs like NumPy/PyTorch (Metal's `clamp` and
+   min/max dropped them, hiding a blow-up), negative `limit_from` is rejected.
+
 ## In progress
 
-**M4′ limiter**, branch `feat/m4-limiter` (from `dev`), not merged yet. `Simulation(limiter=
-"none" | "scalars" | "all")`: each interpolated value of the limited fields is clipped to the
-range of the 4 nodes of its cell (Bermejo & Staniforth 1992); `"scalars"` limits the density
-(and later colors) but not the vorticity. Implemented in NumPy (`advect.interpolate(...,
-limit_from)`), the PyTorch path and both kernels; the start-up kernel check covers it. Default
-`"none"` (vic2d has none). 512×256 Rayleigh-Taylor (ν = κ = 1e-6, t = 3): density range ±9.5
-and striping without, ±1.02 with (the rest comes from vic2d's non-monotone wall diffusion
-stencil; exactly ±1 with κ = 0). Cost at 4096² on the RTX: none measurable, 18.65 vs
-18.59 ms/step (`benchmarks/step_time.py --sizes 4096 --configs torch:cuda --density --limiter
-none|scalars`). Reviewed: the kernels now keep NaNs like NumPy/PyTorch (Metal's `clamp` and
-min/max dropped them, hiding a blow-up), negative `limit_from` is rejected. Next: merge, then
-step 3 (color) on `feat/color`.
+Nothing. Next session: step 3 below (color) on a new branch `feat/color` from `dev`.
 
 ## Next steps, in order
 
