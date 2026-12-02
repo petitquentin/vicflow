@@ -26,7 +26,8 @@ class Simulation:
     in time, and the kinetic energy drifts upwards at large time steps (about
     +10 % per unit time with a 1.4-cell step). ``2`` extrapolates it in time
     from the last two steps (the first step falls back to order 1): second
-    order, the drift almost disappears.
+    order, and the energy follows the physical viscous decay at any time step.
+    Order 1 is the default so that results match vic2d.
 
     This is the NumPy reference implementation: clear rather than fast.
     """
