@@ -52,6 +52,16 @@ sim.run(100)
 print(sim.time, sim.kinetic_energy())
 ```
 
+Fields have shape `(nx, ny)` and are indexed `[ix, iy]`, with y pointing up,
+like vic2d. Images and matplotlib put rows (y) first and y down, so plot a
+field transposed: `plt.imshow(sim.vorticity.T, origin="lower")`. The domain's
+longest side has length 1.
+
+Fields can be replaced between steps, e.g. to add a vortex in the middle of a
+run: `sim.vorticity = sim.vorticity + extra`. The velocity is recomputed from
+the new vorticity. Changing a field in place (`sim.vorticity[...] += ...`)
+does not update the velocity: assign the whole field.
+
 A box with walls all round, or a channel periodic in x:
 
 ```python
@@ -61,11 +71,10 @@ channel = Grid(512, 128, "periodic", "wall")  # 512 x 129 nodes
 
 A density field is carried by the flow and drives it through buoyancy
 (Boussinesq); with the default gravity, pointing down, heavy fluid sinks
-(vic2d's gravity points up: pass `gravity=(0, 1)` to replay a vic2d scene,
-and `vic2d_mean_flow=True` to match its mean-velocity convention).
+(vic2d's points up).
 At a sharp interface the M4′ interpolation overshoots and leaves grid-scale
-ripples; `limiter="scalars"` clips the advected density to its local range
-(vic2d has no limiter, so it is off by default).
+ripples; the default `limiter="scalars"` clips the advected density and color
+to their local range, and leaves the vorticity alone.
 Rayleigh-Taylor instability, heavy fluid over light:
 
 ```python
@@ -80,7 +89,6 @@ sim = Simulation(
     density=density,
     diffusivity=1e-5,
     buoyancy=1.0,
-    limiter="scalars",
 )
 ```
 
@@ -100,7 +108,6 @@ sim = Simulation(
     dt=0.002,
     color=color,
     color_diffusivity=1e-6,
-    limiter="scalars",
 )
 sim.run(500)
 write_image("frame.png", sim.color, bits=16)
@@ -116,6 +123,34 @@ sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01, backend="torch")
 sim.run(100)
 w = sim.to_numpy(sim.vorticity)
 ```
+
+## Replaying a vic2d run
+
+vicflow's defaults favour stable, artefact-free runs over matching vic2d
+bit for bit. To reproduce a vic2d run, pass its conventions explicitly:
+
+```python
+sim = Simulation(
+    grid,
+    vorticity,
+    viscosity=1e-4,
+    dt=0.01,
+    density=density,
+    gravity=(0, 1),  # vic2d's gravity points up (only with a density field)
+    vic2d_mean_flow=True,  # its mean-velocity convention, which depends on the grid origin
+    time_order=1,  # velocity frozen during the backtrace (default 2: extrapolated)
+    limiter="none",  # no limiter (default "scalars")
+)
+```
+
+`time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
+large time steps and it can blow up next to walls.
+
+## Public API
+
+`Grid`, `Simulation` and the `vicflow.image` module. The other modules
+(`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
+may change between versions.
 
 ## Development
 

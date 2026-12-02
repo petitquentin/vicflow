@@ -16,6 +16,10 @@ Limiter = Literal["none", "scalars", "all"]
 LIMIT_FROM = {"none": None, "scalars": 1, "all": 0}
 
 
+def _shape(a) -> tuple[int, ...]:
+    return tuple(a.shape) if hasattr(a, "shape") else np.shape(a)
+
+
 class Simulation:
     """2D incompressible flow in vorticity form, periodic or between walls.
 
@@ -46,7 +50,9 @@ class Simulation:
     +10 % per unit time with a 1.4-cell step). ``2`` extrapolates it in time
     from the last two steps (the first step falls back to order 1): second
     order, and the energy follows the physical viscous decay at any time step.
-    Order 1 is the default so that results match vic2d.
+    Order 2 is the default: it costs about 25 % more per step, but order 1
+    can blow up next to walls at large time steps. Pass ``time_order=1`` to
+    match vic2d.
 
     A ``density`` field (optional) is carried by the flow, diffuses with
     ``diffusivity`` and creates vorticity through buoyancy (Boussinesq):
@@ -71,8 +77,8 @@ class Simulation:
     undershoots M4' creates at sharp fronts. ``"scalars"`` limits the density
     and the color (sharp interfaces stay within their initial range, without
     grid-scale ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
-    too, at the price of extra numerical dissipation. vic2d has no limiter:
-    ``"none"`` is the default. With walls and a nonzero diffusivity, vic2d's
+    too, at the price of extra numerical dissipation. ``"scalars"`` is the
+    default; vic2d has no limiter (``"none"``). With walls and a nonzero diffusivity, vic2d's
     wall diffusion stencil is not monotone either and can still push the
     density slightly out of its range on the walls (by 2 % over 3000 steps
     of a 512 x 256 Rayleigh-Taylor run, against a factor 9 without limiter).
@@ -82,6 +88,15 @@ class Simulation:
     automatically unless ``device`` is given; float32 by default). The fields
     ``vorticity``, ``u``, ``v``, ``density`` and ``color`` are arrays of that
     backend; use ``to_numpy`` to get NumPy copies.
+
+    To replay a vic2d run, pass ``gravity=(0, 1)``, ``vic2d_mean_flow=True``,
+    ``time_order=1`` and ``limiter="none"``.
+
+    ``vorticity``, ``density`` and ``color`` can be replaced between steps
+    (``sim.vorticity = w``): the new field is checked, copied, and the
+    velocity is recomputed from it. Changing them in place
+    (``sim.vorticity[...] += ...``) does not update the velocity; assign
+    the whole field instead. ``u`` and ``v`` are read-only.
     """
 
     def __init__(
@@ -99,12 +114,12 @@ class Simulation:
         gravity: tuple[float, float] = (0.0, -1.0),
         freestream: tuple[float, float] = (0.0, 0.0),
         poisson: Scheme = "fd2",
-        time_order: Literal[1, 2] = 1,
+        time_order: Literal[1, 2] = 2,
         backend: BackendName = "numpy",
         device: str | None = None,
         dtype: np.dtype | type | None = None,
         vic2d_mean_flow: bool = False,
-        limiter: Limiter = "none",
+        limiter: Limiter = "scalars",
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
@@ -138,10 +153,10 @@ class Simulation:
         self.vic2d_mean_flow = bool(vic2d_mean_flow)
         self.limiter = limiter
         self.backend = get_backend(backend, grid, poisson, dtype, device)
-        self.vorticity = self.backend.asarray(vorticity)
-        self.density = None if density is None else self.backend.asarray(density)
+        self._vorticity = self.backend.asarray(vorticity)
+        self._density = None if density is None else self.backend.asarray(density)
         self.diffusivity = self.viscosity if diffusivity is None else float(diffusivity)
-        self.color = None if color is None else self.backend.asarray(color)
+        self._color = None if color is None else self.backend.asarray(color)
         self.color_diffusivity = (
             self.viscosity if color_diffusivity is None else float(color_diffusivity)
         )
@@ -149,25 +164,74 @@ class Simulation:
         self.gravity = (float(gravity[0]), float(gravity[1]))
         self.time = 0.0
         self.step_count = 0
-        self._update_velocity()
         self._u_prev = None
         self._v_prev = None
+        self._update_velocity()
+
+    @property
+    def vorticity(self):
+        return self._vorticity
+
+    @vorticity.setter
+    def vorticity(self, value) -> None:
+        if _shape(value) != self.grid.shape:
+            raise ValueError(f"vorticity has shape {_shape(value)}, grid is {self.grid.shape}")
+        self._vorticity = self.backend.asarray(value)
+        # the velocity of the previous step no longer belongs to this flow
+        self._u_prev = self._v_prev = None
+        self._update_velocity()
+
+    @property
+    def density(self):
+        return self._density
+
+    @density.setter
+    def density(self, value) -> None:
+        if self._density is None:
+            raise ValueError("this simulation has no density: pass one to Simulation()")
+        if _shape(value) != self.grid.shape:
+            raise ValueError(f"density has shape {_shape(value)}, grid is {self.grid.shape}")
+        self._density = self.backend.asarray(value)
+
+    @property
+    def color(self):
+        return self._color
+
+    @color.setter
+    def color(self, value) -> None:
+        if self._color is None:
+            raise ValueError("this simulation has no color: pass one to Simulation()")
+        if _shape(value) != tuple(self._color.shape):
+            raise ValueError(
+                f"color has shape {_shape(value)}, expected {tuple(self._color.shape)}"
+            )
+        self._color = self.backend.asarray(value)
+
+    @property
+    def u(self):
+        """x velocity at the nodes (read-only)."""
+        return self._u
+
+    @property
+    def v(self):
+        """y velocity at the nodes (read-only)."""
+        return self._v
 
     def _update_velocity(self) -> None:
-        u, v = self.backend.velocity(self.vorticity)
+        u, v = self.backend.velocity(self._vorticity)
         shift = list(self.freestream)
         if self.vic2d_mean_flow:
             for axis, c in enumerate((u, v)):
                 if not self.grid.walls[axis]:
                     shift[axis] -= vic2d_mean(c, self.grid, axis)
-        self.u = u + shift[0]
-        self.v = v + shift[1]
-        apply_no_slip(self.u, self.v, self.grid)
+        self._u = u + shift[0]
+        self._v = v + shift[1]
+        apply_no_slip(self._u, self._v, self.grid)
 
     def step(self) -> None:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
-        w, rho, color = self.vorticity, self.density, self.color
+        w, rho, color = self._vorticity, self._density, self._color
         if rho is not None:
             w = w + self.dt * b.baroclinic(rho, self.buoyancy, self.gravity)
         elif walled:
@@ -186,11 +250,11 @@ class Simulation:
         w = fields[0]
         if walled:
             set_wall_vorticity(w, self.u, self.v, g)
-        self.vorticity = w
+        self._vorticity = w
         if rho is not None:
-            self.density = fields[1]
+            self._density = fields[1]
         if color is not None:
-            self.color = fields[first_color:]
+            self._color = fields[first_color:]
         if self.time_order == 2:
             self._u_prev, self._v_prev = self.u, self.v
         self._update_velocity()

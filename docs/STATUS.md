@@ -58,9 +58,14 @@ The legacy binary used as an oracle is built from the fork:
 is "v3 or later"), classifiers, keywords and URLs; `numpy>=2.0` (tested with 2.0.2) and
 `torch>=2.14` (oldest tested); README install section and absolute links (PyPI cannot resolve
 relative ones); `__version__` read from the package metadata. The wheel was tested in clean venvs
-with Python 3.11 and 3.13. Waiting on the user: making the repository public, and the API
-choices of §4 of that file (defaults of `time_order` and `limiter`, `Poisson` out of
-`__all__`, setters on `Simulation` fields). Then CI, a TestPyPI dry run, merge to `main`, tag.
+with Python 3.11 and 3.13. API choices of §4 of that file, decided by the user and done:
+defaults `time_order=2` and `limiter="scalars"` (the legacy tests and
+`validation/turbulence_vs_legacy.py` pin vic2d's), `Poisson` no longer exported at the top level,
+`Simulation.vorticity`/`density`/`color` are properties whose setters check and copy the field
+(and, for the vorticity, recompute the velocity and drop the previous one), `u`/`v` read-only;
+README sections on array conventions, replaying vic2d and the public API; `tests/test_api.py`.
+Waiting on the user: making the repository public. Then CI, a TestPyPI dry run, merge to `main`,
+tag.
 
 Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
@@ -150,8 +155,8 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
   t = 1.25 and explodes there at t ≈ 1.75 (max |u| 0.2 → 22 by t = 2.5, ~6 cells/step before).
   Stable to t = 3 with `time_order=2` (same dt, +25 % time) or with dt/2. Also stable at 4096²
   with either order. vic2d runs this scheme at `-cn 50` on 12288² according to its page; why it
-  survives there is not understood. Candidate change for the user: default `time_order=2` for art
-  runs (it breaks bit-matching vic2d, which the legacy tests pin with `time_order=1`).
+  survives there is not understood. Hence the default `time_order=2` since `release/0.1.0`
+  (the legacy tests pin `time_order=1`).
 
 - In periodic runs vic2d's MUDPACK never converges (stops at 10 cycles, relative error ~4e-4 vs a
   1e-5 target); with walls it converges to 1e-5. This is NOT what made vicflow and vic2d drift
@@ -168,7 +173,7 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
   on smooth fields. vicflow's energy matches it to 1e-6 when summed the same way.
 - vic2d writes the density image (`-tprint`) in 8 bits, ignoring `-16`: ρ = −1 + 2p/254.
 - vic2d's backtrace freezes the velocity (1st order in time): kinetic energy grows at large time
-  steps (+10 %/unit time at 1.4 cells/step). `time_order=2` removes it; default stays 1 to match vic2d.
+  steps (+10 %/unit time at 1.4 cells/step). `time_order=2` removes it (the default since `release/0.1.0`).
 - vic2d `stat.dat`: line k is the state after k + 1 steps, while its time column shows k·dt.
 - vic2d grids have n + 1 nodes per side; on periodic axes the last node duplicates the first.
   vicflow's `Grid(nx, ny, x_boundary, y_boundary)` counts cells: n nodes on a periodic axis,

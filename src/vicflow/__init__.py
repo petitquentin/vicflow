@@ -4,10 +4,9 @@ from importlib.metadata import PackageNotFoundError, version
 
 from . import image
 from .grid import Grid
-from .poisson import Poisson
 from .solver import Simulation
 
-__all__ = ["Grid", "Poisson", "Simulation", "image"]
+__all__ = ["Grid", "Simulation", "image"]
 try:
     __version__ = version("vicflow")
 except PackageNotFoundError:  # running from a source tree that is not installed
