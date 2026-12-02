@@ -4,9 +4,18 @@ Every function mirrors its NumPy counterpart in ``vicflow.poisson``,
 ``vicflow.advect`` and ``vicflow.diffusion``; see those for the maths. The
 differences are only about speed: interpolation gathers from flattened
 arrays, and the node coordinates and Fourier symbols are built once.
+
+The advection takes about 97 % of a step in pure PyTorch, so on GPUs in
+float32 it runs as one fused native kernel instead (``kernels/``): Triton on
+CUDA and ROCm, Metal on Apple Silicon. The kernel is test-compiled when the
+backend is created; if that fails, a warning is issued and PyTorch is used.
+Set ``use_fused_kernel = False`` on a backend to force the pure-PyTorch
+path, which stays the reference.
 """
 
 from __future__ import annotations
+
+import warnings
 
 import numpy as np
 import torch
@@ -84,6 +93,66 @@ class TorchBackend:
         iy = torch.arange(grid.ny, dtype=self.dtype, device=self.device)
         self._x, self._y = torch.meshgrid(ix, iy, indexing="ij")
 
+        self._fused_advect = self._find_fused_kernel()
+        self._use_fused = self._fused_advect is not None
+
+    @property
+    def fused_kernel_name(self) -> str | None:
+        """``"triton"``, ``"metal"`` or None when only plain PyTorch is available."""
+        if self._fused_advect is None:
+            return None
+        return self._fused_advect.__module__.rsplit(".", 1)[-1].removesuffix("_advect")
+
+    @property
+    def use_fused_kernel(self) -> bool:
+        return self._use_fused
+
+    @use_fused_kernel.setter
+    def use_fused_kernel(self, value: bool) -> None:
+        if value and self._fused_advect is None:
+            raise ValueError(f"no fused advection kernel for {self.device} in {self.dtype}")
+        self._use_fused = bool(value)
+
+    def _find_fused_kernel(self):
+        """The native advection kernel for this device, or None to use plain PyTorch."""
+        if self.dtype != torch.float32:
+            return None
+        if self.device.type == "cuda":
+            try:
+                from .kernels import triton_advect
+            except ImportError:  # Triton not installed
+                return None
+            kernel = triton_advect.advect
+        elif self.device.type == "mps" and hasattr(torch.mps, "compile_shader"):
+            from .kernels import metal_advect
+
+            kernel = metal_advect.advect
+        else:
+            return None
+        # compile it now on a tiny grid, so that a toolchain problem shows up
+        # here as a fallback rather than as an exception in the middle of a run
+        try:
+            z = torch.zeros((4, 4), dtype=self.dtype, device=self.device)
+            kernel(z[None], (z, z), (z, z), (z, z), 0.0)
+        except Exception as e:
+            warnings.warn(
+                f"fused advection kernel unavailable on {self.device} ({e!r}); using PyTorch",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+            return None
+        return kernel
+
+    def _on_device_float32(self, *tensors) -> bool:
+        dev = self.device
+        return all(
+            t.dtype == torch.float32
+            and t.device.type == dev.type
+            and (dev.index is None or t.device.index == dev.index)
+            for t in tensors
+            if t is not None
+        )
+
     def asarray(self, a) -> torch.Tensor:
         return torch.as_tensor(np.asarray(a), dtype=self.dtype, device=self.device).clone()
 
@@ -134,5 +203,13 @@ class TorchBackend:
         return x - s * ubar, y - s * vbar
 
     def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None):
+        if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
+            vel_now = (u, v)
+            if u_prev is None or v_prev is None:
+                vel_mid = vel_end = vel_now
+            else:
+                vel_end = (2 * u - u_prev, 2 * v - v_prev)
+                vel_mid = (1.5 * u - 0.5 * u_prev, 1.5 * v - 0.5 * v_prev)
+            return self._fused_advect(fields, vel_now, vel_mid, vel_end, dt / h)
         px, py = self.backtrace_rk4(u, v, dt, h, u_prev, v_prev)
         return interpolate(fields, px, py)

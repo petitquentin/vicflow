@@ -4,8 +4,9 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 
 > **Status: early development.** What exists today is the solver on doubly
 > periodic domains, validated against vic2d, with a NumPy reference backend
-> and a PyTorch backend (CUDA, Apple Silicon, CPU). Native GPU kernels, walls,
-> density, color and scene files come next.
+> and a PyTorch backend (CUDA, Apple Silicon, CPU) whose advection runs as a
+> fused native kernel on GPUs (Triton, Metal). Walls, density, color and
+> scene files come next.
 
 ## Method
 
@@ -35,7 +36,10 @@ print(sim.time, sim.kinetic_energy())
 ```
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
-the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32:
+the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
+with a fused advection kernel (Triton on NVIDIA/AMD, Metal on Apple Silicon).
+PyTorch wheels on PyPI target recent CUDA drivers; with an older NVIDIA driver
+(CUDA 12.x), install torch from https://download.pytorch.org/whl/cu126 first.
 
 ```python
 sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01, backend="torch")
@@ -52,6 +56,7 @@ uv sync                 # create the environment
 uv run pytest           # tests, including the comparison with vic2d
 uv run ruff check .     # lint
 uv run ruff format .    # format
+uv run python benchmarks/step_time.py   # ms per step for every available backend
 ```
 
 Work happens on `dev`; `main` only receives stable, tagged versions.

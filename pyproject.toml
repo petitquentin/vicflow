@@ -13,8 +13,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# low bound kept old enough for CUDA 12 drivers (torch 2.15 wheels need CUDA 13)
 torch = [
-    "torch>=2.15.0",
+    "torch>=2.6",
 ]
 
 [build-system]
