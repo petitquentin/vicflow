@@ -48,7 +48,8 @@ Work happens on `dev`; `main` only receives stable, tagged versions.
 
 `docs/legacy-audit.md` is the audit of vic2d that motivated this project.
 `tests/reference/` holds the vic2d runs used as an oracle and the scripts
-that regenerate them.
+that regenerate them. `validation/turbulence_vs_legacy.py` runs a larger
+case (decaying turbulence, 1024²) with both codes and draws them side by side.
 
 ## Credits
 
