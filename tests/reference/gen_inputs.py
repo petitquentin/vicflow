@@ -8,21 +8,24 @@ with (vmin, vrange) = (-vscale, 2*vscale) for -vf and (-1, 2) for -tf.
 Arrays are indexed [ix, iy] like the C code, with x = ix/(n-1), y = iy/(n-1)
 and iy = 0 at the bottom of the image.
 """
+
 import sys
 from pathlib import Path
 
 import numpy as np
 import png
 
-N = 257          # "-x 256 -y 256" means 257 nodes per side
-VSCALE = 100.0   # every vorticity input is read with "-vscale 100"
+N = 257  # "-x 256 -y 256" means 257 nodes per side
+VSCALE = 100.0  # every vorticity input is read with "-vscale 100"
 
 
 def write_gray16(path, field, vmin, vrange):
     p = np.clip(np.rint((field - vmin) / vrange * 65534), 0, 65535).astype(np.uint16)
     rows = np.flipud(p.T)  # PNG rows go top-down
     with open(path, "wb") as f:
-        png.Writer(rows.shape[1], rows.shape[0], greyscale=True, bitdepth=16).write(f, rows.tolist())
+        png.Writer(rows.shape[1], rows.shape[0], greyscale=True, bitdepth=16).write(
+            f, rows.tolist()
+        )
 
 
 def main(out):
