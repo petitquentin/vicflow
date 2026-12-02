@@ -82,6 +82,8 @@ def interpolate(
     range of the 4 nodes around each position (none by default). Returns
     shape ``(k, *px.shape)``.
     """
+    if limit_from is not None and limit_from < 0:
+        raise ValueError(f"limit_from must be >= 0, got {limit_from}")
     _, nx, ny = fields.shape
     fx = np.floor(px)
     fy = np.floor(py)

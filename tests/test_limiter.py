@@ -129,6 +129,11 @@ def test_scalars_leaves_the_vorticity_and_none_changes_nothing():
     assert np.abs(runs["all"] - runs[None]).max() > 0
 
 
+def test_negative_limit_from_is_rejected():
+    with pytest.raises(ValueError, match="limit_from"):
+        interpolate(np.zeros((2, 8, 8)), np.zeros(3), np.zeros(3), limit_from=-1)
+
+
 def test_unknown_limiter_is_rejected():
     with pytest.raises(ValueError, match="limiter"):
         Simulation(Grid.square(16), np.zeros((16, 16)), viscosity=0, dt=0.01, limiter="on")

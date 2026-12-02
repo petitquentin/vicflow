@@ -138,7 +138,8 @@ def _advect_kernel(
             d = tl.load(ptr + c11)
             lo = tl.minimum(tl.minimum(a, b), tl.minimum(c, d))
             hi = tl.maximum(tl.maximum(a, b), tl.maximum(c, d))
-            val = tl.minimum(tl.maximum(val, lo), hi)
+            # a NaN anywhere in the stencil makes val NaN: keep it, as np.clip would
+            val = tl.where(val != val, val, tl.minimum(tl.maximum(val, lo), hi))
         tl.store(out + f * n64 + offs, val, mask=mask)
 
 
@@ -157,6 +158,8 @@ def advect(
     Fields ``limit_from`` onwards are clipped to the range of their cell's
     nodes (see vicflow.advect).
     """
+    if limit_from is not None and limit_from < 0:
+        raise ValueError(f"limit_from must be >= 0, got {limit_from}")
     k, nx, ny = fields.shape
     if nx * ny >= 2**31:
         raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")

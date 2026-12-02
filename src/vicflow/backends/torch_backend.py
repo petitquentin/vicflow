@@ -98,6 +98,8 @@ def interpolate(
     ``limit_from`` onwards are clipped to the range of the 4 nodes of the
     cell (see vicflow.advect).
     """
+    if limit_from is not None and limit_from < 0:
+        raise ValueError(f"limit_from must be >= 0, got {limit_from}")
     k, nx, ny = fields.shape
     flat = fields.reshape(k, nx * ny)
     fx = torch.floor(dx)

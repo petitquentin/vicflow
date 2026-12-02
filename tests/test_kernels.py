@@ -100,6 +100,23 @@ def test_fused_advection_matches_pytorch(grid, time_order, limit_from):
     assert np.abs(out - ref).max() < 1e-4 * np.abs(ref).max()
 
 
+@pytest.mark.parametrize("limit_from", [None, 0])
+def test_fused_advection_keeps_nans_like_pytorch(limit_from):
+    """A NaN must spread the same way with or without the limiter, so that a blow-up
+    is not hidden on the GPU (Metal's clamp and min/max drop NaNs)."""
+    grid = Grid.square(32)
+    backend = fused_backend(grid)
+    f = np.random.default_rng(5).random((1, 32, 32))
+    f[0, 10, 20] = np.nan
+    ones = torch.ones(grid.shape, device=backend.device)
+    dt = 0.01
+    u, v = ones * (0.3 * grid.h / dt), ones * (-0.2 * grid.h / dt)
+    out, ref = both_paths(backend, backend.asarray(f), u, v, dt, grid.h, None, None, limit_from)
+    assert np.isnan(ref).sum() == 16
+    np.testing.assert_array_equal(np.isnan(out), np.isnan(ref))
+    np.testing.assert_allclose(out[~np.isnan(out)], ref[~np.isnan(ref)], atol=1e-6)
+
+
 @pytest.mark.parametrize("cells", [2.5, 37.5, 101.3])
 def test_fused_advection_reflects_at_walls(cells):
     """Uniform flow towards the bottom-left corner of a 40 x 24 box: the departure

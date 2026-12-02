@@ -47,8 +47,11 @@ range of the 4 nodes of its cell (Bermejo & Staniforth 1992); `"scalars"` limits
 limit_from)`), the PyTorch path and both kernels; the start-up kernel check covers it. Default
 `"none"` (vic2d has none). 512×256 Rayleigh-Taylor (ν = κ = 1e-6, t = 3): density range ±9.5
 and striping without, ±1.02 with (the rest comes from vic2d's non-monotone wall diffusion
-stencil; exactly ±1 with κ = 0). Cost at 4096² on the RTX: none measurable (18.6 ms/step).
-Next: review, merge, then step 3 (color) on `feat/color`.
+stencil; exactly ±1 with κ = 0). Cost at 4096² on the RTX: none measurable, 18.65 vs
+18.59 ms/step (`benchmarks/step_time.py --sizes 4096 --configs torch:cuda --density --limiter
+none|scalars`). Reviewed: the kernels now keep NaNs like NumPy/PyTorch (Metal's `clamp` and
+min/max dropped them, hiding a blow-up), negative `limit_from` is rejected. Next: merge, then
+step 3 (color) on `feat/color`.
 
 ## Next steps, in order
 

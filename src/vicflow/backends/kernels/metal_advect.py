@@ -116,8 +116,9 @@ kernel void advect(device const float* fields [[buffer(0)]],
         long base = f * long(n);  // k * n can exceed 2^31 with several fields
         device const float* g = fields + base;
         float val = gather(g, st);
-        if (f >= limit_from) {
-            // clip to the range of the 4 nodes of the cell
+        if (f >= limit_from && !isnan(val)) {
+            // clip to the range of the 4 nodes of the cell. A NaN anywhere in
+            // the 4 x 4 stencil makes val NaN: keep it, as np.clip would
             float a = g[st.row[1] + st.col[1]];
             float b = g[st.row[1] + st.col[2]];
             float c = g[st.row[2] + st.col[1]];
@@ -154,6 +155,8 @@ def advect(
     Fields ``limit_from`` onwards are clipped to the range of their cell's
     nodes (see vicflow.advect).
     """
+    if limit_from is not None and limit_from < 0:
+        raise ValueError(f"limit_from must be >= 0, got {limit_from}")
     k, nx, ny = fields.shape
     if nx * ny >= 2**31:
         raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")
