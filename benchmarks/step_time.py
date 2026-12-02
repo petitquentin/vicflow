@@ -9,6 +9,8 @@ followed by ``:pytorch`` to disable the fused native advection kernel, e.g.
 runs in float64 and is skipped for grids larger than --numpy-max; torch runs
 in float32. The table header tells which advection path each column used.
 Prints milliseconds per step, and million grid nodes updated per second.
+``--density`` adds a density field (a second advected field, and buoyancy),
+``--limiter`` sets the M4' limiter.
 """
 
 from __future__ import annotations
@@ -78,16 +80,25 @@ def synchronizer(device: str | None):
     return lambda: None
 
 
-def make_simulation(config: str, n: int, time_order: int) -> Simulation:
+def make_simulation(
+    config: str, n: int, time_order: int, density: bool = False, limiter: str = "none"
+) -> Simulation:
     backend, device, fused = parse(config)
+    grid = Grid.square(n)
+    kwargs = {}
+    if density:
+        _, y = grid.coords()
+        kwargs["density"] = np.tanh((y - 0.5) / (3 * grid.h))  # a sharp interface
     sim = Simulation(
-        Grid.square(n),
+        grid,
         smooth_random_vorticity(n),
         viscosity=1e-5,
         dt=0.5 / n,  # about one cell per step
         time_order=time_order,
         backend=backend,
         device=device,
+        limiter=limiter,
+        **kwargs,
     )
     if backend == "torch" and not fused:
         sim.backend.use_fused_kernel = False
@@ -104,8 +115,8 @@ def describe(config: str) -> str:
     return f"{b.device.type} {path}"
 
 
-def time_step(config: str, n: int, seconds: float, time_order: int) -> float:
-    sim = make_simulation(config, n, time_order)
+def time_step(config: str, n: int, seconds: float, time_order: int, **options) -> float:
+    sim = make_simulation(config, n, time_order, **options)
     sync = synchronizer(parse(config)[1])
     sim.run(3)  # warm-up: allocations, kernel compilation
     sync()
@@ -128,7 +139,10 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=2.0, help="minimum timing per case")
     ap.add_argument("--numpy-max", type=int, default=1024)
     ap.add_argument("--time-order", type=int, default=1, choices=[1, 2])
+    ap.add_argument("--density", action="store_true", help="add a density field")
+    ap.add_argument("--limiter", default="none", choices=["none", "scalars", "all"])
     args = ap.parse_args()
+    options = {"density": args.density, "limiter": args.limiter}
 
     available = available_devices()
     configs = []
@@ -138,7 +152,10 @@ def main() -> None:
             configs.append(c)
         else:
             print(f"# skipping {c}: not available here", file=sys.stderr)
-    print(f"# {platform.node()} {platform.machine()}, time_order={args.time_order}")
+    print(
+        f"# {platform.node()} {platform.machine()}, time_order={args.time_order}, "
+        f"density={args.density}, limiter={args.limiter}"
+    )
     try:
         import torch
 
@@ -162,7 +179,7 @@ def main() -> None:
             if c == "numpy" and n > args.numpy_max:
                 cells.append(f"{'-':>18}")
                 continue
-            dt = time_step(c, n, args.seconds, args.time_order)
+            dt = time_step(c, n, args.seconds, args.time_order, **options)
             cells.append(f"{dt * 1e3:9.2f} {n * n / dt / 1e6:8.1f}")
         print(f"{n:6d} | " + " | ".join(cells), flush=True)
 

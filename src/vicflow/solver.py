@@ -11,6 +11,10 @@ from .grid import Grid
 from .poisson import Scheme
 from .walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
+Limiter = Literal["none", "scalars", "all"]
+# index of the first advected field the limiter clips (vorticity, then scalars)
+LIMIT_FROM = {"none": None, "scalars": 1, "all": 0}
+
 
 class Simulation:
     """2D incompressible flow in vorticity form, periodic or between walls.
@@ -54,6 +58,17 @@ class Simulation:
     number 1), where vic2d's ``-td`` defaults to 1e-3. Like vic2d's, the wall
     diffusion stencil does not conserve the density exactly.
 
+    ``limiter`` clips the M4' interpolation of the advection to the range of
+    the nearest 4 nodes (see ``vicflow.advect``), which removes the over- and
+    undershoots M4' creates at sharp fronts. ``"scalars"`` limits the density
+    (sharp interfaces stay within their initial range, without grid-scale
+    ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
+    too, at the price of extra numerical dissipation. vic2d has no limiter:
+    ``"none"`` is the default. With walls and a nonzero diffusivity, vic2d's
+    wall diffusion stencil is not monotone either and can still push the
+    density slightly out of its range on the walls (by 2 % over 3000 steps
+    of a 512 x 256 Rayleigh-Taylor run, against a factor 9 without limiter).
+
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
     automatically unless ``device`` is given; float32 by default). The fields
@@ -79,6 +94,7 @@ class Simulation:
         device: str | None = None,
         dtype: np.dtype | type | None = None,
         vic2d_mean_flow: bool = False,
+        limiter: Limiter = "none",
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
@@ -88,6 +104,8 @@ class Simulation:
             diffusivity is not None or buoyancy != 1.0 or tuple(gravity) != (0.0, -1.0)
         ):
             raise ValueError("diffusivity, buoyancy and gravity need a density field")
+        if limiter not in LIMIT_FROM:
+            raise ValueError(f"limiter must be one of {tuple(LIMIT_FROM)}, got {limiter!r}")
         if time_order not in (1, 2):
             raise ValueError(f"time_order must be 1 or 2, got {time_order!r}")
         for axis, wall in enumerate(grid.walls):
@@ -99,6 +117,7 @@ class Simulation:
         self.freestream = (float(freestream[0]), float(freestream[1]))
         self.time_order = time_order
         self.vic2d_mean_flow = bool(vic2d_mean_flow)
+        self.limiter = limiter
         self.backend = get_backend(backend, grid, poisson, dtype, device)
         self.vorticity = self.backend.asarray(vorticity)
         self.density = None if density is None else self.backend.asarray(density)
@@ -136,7 +155,8 @@ class Simulation:
         fields = [w]
         if rho is not None:
             fields.append(b.diffuse(rho, self.diffusivity, self.dt, h))
-        fields = b.advect(b.stack(fields), self.u, self.v, self.dt, h, self._u_prev, self._v_prev)
+        u_prev, v_prev, limit_from = self._u_prev, self._v_prev, LIMIT_FROM[self.limiter]
+        fields = b.advect(b.stack(fields), self.u, self.v, self.dt, h, u_prev, v_prev, limit_from)
         w = fields[0]
         if walled:
             set_wall_vorticity(w, self.u, self.v, g)

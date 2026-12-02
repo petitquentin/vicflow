@@ -94,6 +94,7 @@ def _advect_kernel(
     nx,
     ny,
     N_FIELDS: tl.constexpr,
+    LIMIT_FROM: tl.constexpr,  # fields from this one on are limited (N_FIELDS: none)
     WX: tl.constexpr,  # walls on the x axis (else periodic)
     WY: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -117,9 +118,28 @@ def _advect_kernel(
     dx = -s * (k1u + 2.0 * k2u + 2.0 * k3u + k4u) / 6.0
     dy = -s * (k1v + 2.0 * k2v + 2.0 * k3v + k4v) / 6.0
 
+    if LIMIT_FROM < N_FIELDS:
+        # the 4 nodes of the cell the departure point falls in
+        cx = ix + tl.floor(dx).to(tl.int32)
+        cy = iy + tl.floor(dy).to(tl.int32)
+        c00 = _index(cx, nx, WX) * ny + _index(cy, ny, WY)
+        c01 = _index(cx, nx, WX) * ny + _index(cy + 1, ny, WY)
+        c10 = _index(cx + 1, nx, WX) * ny + _index(cy, ny, WY)
+        c11 = _index(cx + 1, nx, WX) * ny + _index(cy + 1, ny, WY)
+
     n64 = n.to(tl.int64)  # k * n can exceed 2^31 with several fields
     for f in tl.static_range(N_FIELDS):
-        val = _interp(fields + f * n64, ix, iy, dx, dy, nx, ny, WX, WY)
+        ptr = fields + f * n64
+        val = _interp(ptr, ix, iy, dx, dy, nx, ny, WX, WY)
+        if f >= LIMIT_FROM:
+            a = tl.load(ptr + c00)
+            b = tl.load(ptr + c01)
+            c = tl.load(ptr + c10)
+            d = tl.load(ptr + c11)
+            lo = tl.minimum(tl.minimum(a, b), tl.minimum(c, d))
+            hi = tl.maximum(tl.maximum(a, b), tl.maximum(c, d))
+            # a NaN anywhere in the stencil makes val NaN: keep it, as np.clip would
+            val = tl.where(val != val, val, tl.minimum(tl.maximum(val, lo), hi))
         tl.store(out + f * n64 + offs, val, mask=mask)
 
 
@@ -130,11 +150,16 @@ def advect(
     vel_end: tuple[torch.Tensor, torch.Tensor],
     s: float,
     walls: tuple[bool, bool] = (False, False),
+    limit_from: int | None = None,
 ) -> torch.Tensor:
     """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``.
 
     ``walls`` tells which axes are walled (mirror nodes), else periodic.
+    Fields ``limit_from`` onwards are clipped to the range of their cell's
+    nodes (see vicflow.advect).
     """
+    if limit_from is not None and limit_from < 0:
+        raise ValueError(f"limit_from must be >= 0, got {limit_from}")
     k, nx, ny = fields.shape
     if nx * ny >= 2**31:
         raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")
@@ -152,6 +177,7 @@ def advect(
             nx,
             ny,
             N_FIELDS=k,
+            LIMIT_FROM=k if limit_from is None else min(int(limit_from), k),
             WX=bool(walls[0]),
             WY=bool(walls[1]),
             BLOCK=BLOCK,

@@ -17,6 +17,15 @@ Near a wall, the interpolation stencil reaches past the wall: like vic2d,
 it reads the mirror nodes instead (``-i`` for ``i < 0``), which interpolates
 the field's even extension across the wall. Departure points outside the
 domain are handled the same way.
+
+M4' is not monotone: at a sharp front (a density interface, a dye edge) it
+overshoots, creating values outside the field's range that grow into grid-
+scale ripples. The optional limiter clips each interpolated value to the
+range of the 4 nodes of the cell it falls in (Bermejo & Staniforth 1992,
+"quasi-monotone" semi-Lagrangian): no new extrema, at the price of some
+extra numerical diffusion at fronts and the exact conservation of the
+field's integral. Smooth regions are almost untouched. vic2d has no limiter
+(a comment marks where it was meant to go), so it is off by default.
 """
 
 from __future__ import annotations
@@ -63,13 +72,18 @@ def interpolate(
     px: np.ndarray,
     py: np.ndarray,
     walls: tuple[bool, bool] = (False, False),
+    limit_from: int | None = None,
 ) -> np.ndarray:
     """Interpolate fields at arbitrary positions.
 
     ``fields`` has shape ``(k, nx, ny)``; ``px`` and ``py`` are positions in
     grid-index units, of any common shape. ``walls`` tells which axes are
-    walled (else periodic). Returns shape ``(k, *px.shape)``.
+    walled (else periodic). Fields ``limit_from`` onwards are clipped to the
+    range of the 4 nodes around each position (none by default). Returns
+    shape ``(k, *px.shape)``.
     """
+    if limit_from is not None and limit_from < 0:
+        raise ValueError(f"limit_from must be >= 0, got {limit_from}")
     _, nx, ny = fields.shape
     fx = np.floor(px)
     fy = np.floor(py)
@@ -84,6 +98,17 @@ def interpolate(
         for b in range(4):
             yb = node_index(iy + b, ny, walls[1])
             out += (wx[a] * wy[b]) * fields[:, xa, yb]
+
+    if limit_from is not None and limit_from < fields.shape[0]:
+        lim = slice(limit_from, None)
+        corners = [
+            fields[lim, node_index(ix + a, nx, walls[0]), node_index(iy + b, ny, walls[1])]
+            for a in (1, 2)
+            for b in (1, 2)
+        ]
+        lo = np.minimum.reduce(corners)
+        hi = np.maximum.reduce(corners)
+        out[lim] = np.clip(out[lim], lo, hi)
     return out
 
 
@@ -137,10 +162,12 @@ def advect(
     u_prev: np.ndarray | None = None,
     v_prev: np.ndarray | None = None,
     walls: tuple[bool, bool] = (False, False),
+    limit_from: int | None = None,
 ) -> np.ndarray:
     """Advect fields of shape ``(k, nx, ny)`` by one time step.
 
-    See ``backtrace_rk4`` for the meaning of ``u_prev, v_prev``.
+    See ``backtrace_rk4`` for the meaning of ``u_prev, v_prev``, and
+    ``interpolate`` for ``limit_from``. The velocity is never limited.
     """
     px, py = backtrace_rk4(u, v, dt, h, u_prev, v_prev, walls)
-    return interpolate(fields, px, py, walls)
+    return interpolate(fields, px, py, walls, limit_from)
