@@ -72,6 +72,10 @@ findings to be addressed and the user's go-ahead.
   roll-based diffusion of the extra fields (step 7 below).
 - Demo: 1024 × 512 Rayleigh-Taylor with color bands, 1500 steps in 8 s on the M5, frames and
   script in `<gallery>/rti-color/`.
+- Second demo in the style of markjstock.org/vic2d `img19` (red palette bands with a grain
+  texture, 7 layers, all interfaces unstable), 1024² on the M5, `<gallery>/palette-strata/`:
+  good look at t = 3–4, then it blows up at t ≈ 6 (29 cells/step) because dt is fixed. vicflow
+  has no adaptive time step yet (vic2d adapts dt to a Courant number): needed for long art runs.
 - Not done (vic2d features around color, to decide): re-reading/overlaying the input image
   during the run (`-cr`), re-injecting edge colors (`overlay_color_tb/lr`), time-integrated
   color (`-cint`), freezing colors (`move_colors`), resampling an image of another size than the
