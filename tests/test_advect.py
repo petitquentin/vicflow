@@ -1,7 +1,7 @@
 import numpy as np
 
 from vicflow import Grid
-from vicflow.advect import advect, interpolate, m4p_weights
+from vicflow.advect import advect, backtrace_rk4, interpolate, m4p_weights
 
 
 def test_weights_sum_to_one_and_interpolate_nodes():
@@ -40,3 +40,24 @@ def test_uniform_flow_shifts_by_whole_cells_exactly():
     v = np.full(grid.shape, -2 * grid.h / dt)  # 2 cells per step down
     out = advect(f, u, v, dt, grid.h)
     np.testing.assert_allclose(out, np.roll(f, (3, -2), axis=(1, 2)), atol=1e-12)
+
+
+def test_backtrace_follows_a_velocity_that_changes_in_time():
+    """Shear flow u = (a + b t) sin(2 pi y): the exact departure point is known."""
+    grid = Grid.square(32)
+    _, y = grid.coords()
+    a, b, t, dt = 0.3, 2.0, 0.4, 0.05
+    shape = np.sin(2 * np.pi * y)
+    zero = np.zeros(grid.shape)
+    s = dt / grid.h
+    nodes_x, nodes_y = np.meshgrid(np.arange(32.0), np.arange(32.0), indexing="ij")
+    exact_x = nodes_x - s * (a + b * (t + dt / 2)) * shape  # integral of u over [t, t + dt]
+
+    # extrapolated velocity: exact for a velocity linear in time
+    px, py = backtrace_rk4((a + b * t) * shape, zero, dt, grid.h, (a + b * (t - dt)) * shape, zero)
+    np.testing.assert_allclose(px, exact_x, atol=1e-10)
+    np.testing.assert_allclose(py, nodes_y, atol=1e-12)
+
+    # frozen velocity (vic2d): misses the change of velocity over the step
+    px, _ = backtrace_rk4((a + b * t) * shape, zero, dt, grid.h)
+    np.testing.assert_allclose(px - exact_x, s * b * dt / 2 * shape, atol=1e-10)

@@ -12,10 +12,11 @@ def taylor_green(n):
 
 
 @pytest.mark.parametrize("poisson", ["fd2", "spectral"])
-def test_taylor_green_decays_at_the_viscous_rate(poisson):
+@pytest.mark.parametrize("time_order", [1, 2])
+def test_taylor_green_decays_at_the_viscous_rate(poisson, time_order):
     grid, mode = taylor_green(64)
     nu = 1e-3
-    sim = Simulation(grid, 10 * mode, viscosity=nu, dt=0.01, poisson=poisson)
+    sim = Simulation(grid, 10 * mode, viscosity=nu, dt=0.01, poisson=poisson, time_order=time_order)
     sim.run(50)
 
     amplitude = (sim.vorticity * mode).sum() / (mode * mode).sum()
@@ -23,6 +24,38 @@ def test_taylor_green_decays_at_the_viscous_rate(poisson):
     assert abs(amplitude - exact) / exact < 2e-4
     # the flow keeps its shape
     assert np.abs(sim.vorticity - amplitude * mode).max() / amplitude < 2e-4
+
+
+def smooth_random_vorticity(n, k0=4.0, peak=40.0, seed=0):
+    """Random vorticity with energy around wavenumber k0, scaled to max |w| = peak."""
+    rng = np.random.default_rng(seed)
+    k = np.fft.fftfreq(n, 1 / n)
+    kx, ky = np.meshgrid(k, k, indexing="ij")
+    kk = np.hypot(kx, ky)
+    phases = np.exp(2j * np.pi * rng.random((n, n)))
+    w = np.real(np.fft.ifft2((kk / k0) ** 2 * np.exp(-((kk / k0) ** 2)) * phases))
+    w -= w.mean()
+    return peak * w / np.abs(w).max()
+
+
+def test_second_order_in_time_removes_the_energy_drift():
+    """Inviscid flow, so the energy should stay constant; steps of about 1.6 cells."""
+    grid = Grid.square(128)
+    w = smooth_random_vorticity(128)
+    drift = {}
+    for order in (1, 2):
+        sim = Simulation(grid, w, viscosity=0.0, dt=0.01, time_order=order)
+        e0 = sim.kinetic_energy()
+        sim.run(50)
+        drift[order] = sim.kinetic_energy() / e0 - 1
+    assert drift[1] > 0.05  # vic2d's scheme gains energy (+9 % here)
+    assert abs(drift[2]) < 0.01
+
+
+def test_invalid_time_order_is_rejected():
+    grid, mode = taylor_green(16)
+    with pytest.raises(ValueError, match="time_order"):
+        Simulation(grid, mode, viscosity=0.0, dt=0.01, time_order=3)
 
 
 def test_freestream_is_added_to_the_velocity():
