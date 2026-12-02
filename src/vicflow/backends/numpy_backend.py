@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from .. import advect as _advect
+from .. import buoyancy as _buoyancy
 from .. import diffusion as _diffusion
 from ..grid import Grid
 from ..poisson import Poisson, Scheme
@@ -24,6 +25,12 @@ class NumpyBackend:
 
     def to_numpy(self, a) -> np.ndarray:
         return np.array(a, copy=True)
+
+    def stack(self, arrays):
+        return np.stack(arrays)
+
+    def baroclinic(self, rho, buoyancy, gravity):
+        return _buoyancy.baroclinic_source(rho, self.grid.h, buoyancy, gravity, self.grid.walls)
 
     def velocity(self, omega):
         return self._poisson.velocity(omega)

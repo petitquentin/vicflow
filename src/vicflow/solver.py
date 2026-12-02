@@ -9,7 +9,7 @@ import numpy as np
 from .backends import BackendName, get_backend
 from .grid import Grid
 from .poisson import Scheme
-from .walls import apply_no_slip, set_wall_vorticity
+from .walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
 
 class Simulation:
@@ -26,10 +26,13 @@ class Simulation:
 
     Walls are set on the grid (``Grid(..., x_boundary="wall")``); they are
     fixed and no-slip. A ``freestream`` component must be zero across walls.
-    One known difference with vic2d: with a periodic axis and walls on the
-    other, vic2d shifts the velocity along the periodic axis by its mean,
-    slip velocities on the wall nodes included (``find_vels_2d``), an O(h)
-    shift (0.4 % of a freestream at 256 cells); vicflow does not.
+    Along a periodic axis, the mean velocity is set to the freestream. By
+    default it is the mean vic2d takes (``vic2d_mean_flow=True``), over its
+    nodes: a duplicated first node, and wall nodes counted with their slip
+    velocity. That differs from the plain mean by O(h): 0.4 % of the
+    freestream in a 256-cell channel, nothing for symmetric flows. With
+    False the freestream is simply added to the velocity from the vorticity
+    (which has zero mean on doubly periodic grids).
 
     ``time_order`` sets how the velocity is treated during the advection
     backtrace. ``1`` freezes it over the step, exactly like vic2d: first order
@@ -39,10 +42,17 @@ class Simulation:
     order, and the energy follows the physical viscous decay at any time step.
     Order 1 is the default so that results match vic2d.
 
+    A ``density`` field (optional) is carried by the flow, diffuses with
+    ``diffusivity`` (default: the viscosity) and creates vorticity through
+    buoyancy (Boussinesq): ``d(omega)/dt += buoyancy * (g_y d(rho)/dx -
+    g_x d(rho)/dy)``. With the default ``gravity = (0, -1)``, positive
+    density is heavy and sinks. vic2d's ``-t`` scalar behaves the same with
+    its default gravity ``(0, 1)``: pass ``gravity=(0, 1)`` to match it.
+
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
     automatically unless ``device`` is given; float32 by default). The fields
-    ``vorticity``, ``u`` and ``v`` are arrays of that backend; use
+    ``vorticity``, ``u``, ``v`` and ``density`` are arrays of that backend; use
     ``to_numpy`` to get NumPy copies.
     """
 
@@ -53,15 +63,22 @@ class Simulation:
         *,
         viscosity: float,
         dt: float,
+        density: np.ndarray | None = None,
+        diffusivity: float | None = None,
+        buoyancy: float = 1.0,
+        gravity: tuple[float, float] = (0.0, -1.0),
         freestream: tuple[float, float] = (0.0, 0.0),
         poisson: Scheme = "fd2",
         time_order: Literal[1, 2] = 1,
         backend: BackendName = "numpy",
         device: str | None = None,
         dtype: np.dtype | type | None = None,
+        vic2d_mean_flow: bool = True,
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
+        if density is not None and np.shape(density) != grid.shape:
+            raise ValueError(f"density has shape {np.shape(density)}, grid is {grid.shape}")
         if time_order not in (1, 2):
             raise ValueError(f"time_order must be 1 or 2, got {time_order!r}")
         for axis, wall in enumerate(grid.walls):
@@ -72,8 +89,13 @@ class Simulation:
         self.dt = float(dt)
         self.freestream = (float(freestream[0]), float(freestream[1]))
         self.time_order = time_order
+        self.vic2d_mean_flow = bool(vic2d_mean_flow)
         self.backend = get_backend(backend, grid, poisson, dtype, device)
         self.vorticity = self.backend.asarray(vorticity)
+        self.density = None if density is None else self.backend.asarray(density)
+        self.diffusivity = self.viscosity if diffusivity is None else float(diffusivity)
+        self.buoyancy = float(buoyancy)
+        self.gravity = (float(gravity[0]), float(gravity[1]))
         self.time = 0.0
         self.step_count = 0
         self._update_velocity()
@@ -82,22 +104,36 @@ class Simulation:
 
     def _update_velocity(self) -> None:
         u, v = self.backend.velocity(self.vorticity)
-        self.u = u + self.freestream[0]
-        self.v = v + self.freestream[1]
+        shift = list(self.freestream)
+        if self.vic2d_mean_flow:
+            for axis, c in enumerate((u, v)):
+                if not self.grid.walls[axis]:
+                    shift[axis] -= vic2d_mean(c, self.grid, axis)
+        self.u = u + shift[0]
+        self.v = v + shift[1]
         apply_no_slip(self.u, self.v, self.grid)
 
     def step(self) -> None:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
+        w, rho = self.vorticity, self.density
+        if rho is not None:
+            w = w + self.dt * b.baroclinic(rho, self.buoyancy, self.gravity)
+        elif walled:
+            w = b.asarray(w)  # a copy: the previous state may be held by the caller
         if walled:
-            # on a copy: the previous state may be held by the caller
-            self.vorticity = b.asarray(self.vorticity)
-            set_wall_vorticity(self.vorticity, self.u, self.v, g)
-        w = b.diffuse(self.vorticity, self.viscosity, self.dt, h)
-        w = b.advect(w[None], self.u, self.v, self.dt, h, self._u_prev, self._v_prev)[0]
+            set_wall_vorticity(w, self.u, self.v, g)
+        w = b.diffuse(w, self.viscosity, self.dt, h)
+        fields = [w]
+        if rho is not None:
+            fields.append(b.diffuse(rho, self.diffusivity, self.dt, h))
+        fields = b.advect(b.stack(fields), self.u, self.v, self.dt, h, self._u_prev, self._v_prev)
+        w = fields[0]
         if walled:
             set_wall_vorticity(w, self.u, self.v, g)
         self.vorticity = w
+        if rho is not None:
+            self.density = fields[1]
         if self.time_order == 2:
             self._u_prev, self._v_prev = self.u, self.v
         self._update_velocity()

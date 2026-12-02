@@ -15,21 +15,20 @@ TEMP_RANGE = (-1.0, 2.0)
 
 
 def read_field(path: Path, vmin: float, vrange: float, periodic: bool = True) -> np.ndarray:
-    """Decode a vic2d 16-bit grayscale PNG into an array indexed ``[ix, iy]``.
+    """Decode a vic2d grayscale PNG into an array indexed ``[ix, iy]``.
 
+    vic2d maps ``[vmin, vmin + vrange]`` to ``0 .. 65534`` in 16-bit images
+    (``-16``) and to ``0 .. 254`` in 8-bit ones (the density, ``-tprint``).
     vic2d grids have ``n + 1`` nodes per side; on a periodic axis the last node
     duplicates the first, so it is dropped when ``periodic`` is true.
     """
     width, height, rows, info = png.Reader(filename=str(path)).read()
-    if info["bitdepth"] != 16 or not info["greyscale"]:
-        raise ValueError(f"{path}: expected a 16-bit grayscale PNG")
+    if info["bitdepth"] not in (8, 16) or not info["greyscale"]:
+        raise ValueError(f"{path}: expected an 8- or 16-bit grayscale PNG")
+    top = 65534 if info["bitdepth"] == 16 else 254
     img = np.vstack([np.asarray(r, dtype=np.float64) for r in rows]).reshape(height, width)
-    field = vmin + vrange * np.flipud(img).T / 65534
+    field = vmin + vrange * np.flipud(img).T / top
     return field[:-1, :-1] if periodic else field
-
-
-def read_vorticity(case: str, step: int) -> np.ndarray:
-    return read_field(DATA / case / f"vort_{step:06d}.png", *VORT_RANGE)
 
 
 def read_stats(case: str) -> np.ndarray:

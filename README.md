@@ -3,10 +3,10 @@
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
 > **Status: early development.** What exists today is the solver on
-> periodic domains and between no-slip walls, validated against vic2d, with a
-> NumPy reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU)
-> whose advection runs as a fused native kernel on GPUs (Triton, Metal).
-> Density, color and scene files come next.
+> periodic domains and between no-slip walls, with density and buoyancy,
+> validated against vic2d, with a NumPy reference backend and a PyTorch
+> backend (CUDA, Apple Silicon, CPU) whose advection runs as a fused native
+> kernel on GPUs (Triton, Metal). Color and scene files come next.
 
 ## Method
 
@@ -45,6 +45,25 @@ A box with walls all round, or a channel periodic in x:
 ```python
 box = Grid.square(256, "wall")  # 257 x 257 nodes, wall nodes included
 channel = Grid(512, 128, "periodic", "wall")  # 512 x 129 nodes
+```
+
+A density field is carried by the flow and drives it through buoyancy
+(Boussinesq); with the default gravity, pointing down, heavy fluid sinks.
+Rayleigh-Taylor instability, heavy fluid over light:
+
+```python
+grid = Grid(512, 256, "periodic", "wall")
+x, y = grid.coords()
+density = np.tanh((y - 0.25 - 0.01 * np.cos(2 * np.pi * 4 * x)) / 0.01)
+sim = Simulation(
+    grid,
+    np.zeros(grid.shape),
+    viscosity=1e-5,
+    dt=0.002,
+    density=density,
+    diffusivity=1e-5,
+    buoyancy=1.0,
+)
 ```
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick

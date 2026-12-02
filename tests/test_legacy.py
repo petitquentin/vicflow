@@ -1,93 +1,116 @@
 """Compare vicflow with the legacy vic2d runs in tests/reference/data.
 
-The "fd2" Poisson scheme solves the same discrete system as vic2d, but
-exactly (FFT) where vic2d iterates with MUDPACK: on periodic grids MUDPACK
-stops after 10 cycles with a relative error around 4e-4, well above its
-1e-5 target. That small velocity error is the only known difference: after
-one step the fields agree to the 16-bit precision of the reference images,
-then they drift apart slowly, faster once the shear layers roll up.
+vicflow reproduces vic2d's discrete scheme, including how it sets the mean
+velocity on periodic axes (``vic2d_mean_flow``). The "fd2" Poisson scheme
+solves the same discrete system as vic2d, exactly (FFT) where vic2d iterates
+with MUDPACK (which on periodic grids stops at a ~4e-4 error, and with walls
+converges to its 1e-5 tolerance). The fields then agree to the 8- or 16-bit
+precision of the reference images over the first 100 steps, on NumPy and on
+the GPU in float32.
+
+vic2d's stat.dat sums the kinetic energy in float32, sequentially: that alone
+is off by up to ~6e-4 on smooth fields (the channel), hence the tolerances.
 """
+
+from dataclasses import dataclass, field
 
 import numpy as np
 import pytest
-from legacy import DATA, VORT_RANGE, read_field, read_stats, read_vorticity
+from legacy import DATA, TEMP_RANGE, VORT_RANGE, read_field, read_stats
 
 from vicflow import Grid, Simulation
 
 
-@pytest.fixture(scope="module", params=["numpy", "torch"])
-def shear_run(request):
-    """Run the 'shear' case for 100 steps; keep the energy at every step and four frames.
+@dataclass(frozen=True)
+class Case:
+    grid: Grid
+    kwargs: dict = field(default_factory=dict)
+    vorticity_input: str | None = None  # else zero
+    density_input: str | None = None
+    energy_rtol: float = 3e-5
+
+
+CASES = {
+    # periodic double shear layer
+    "shear": Case(Grid.square(256), {"viscosity": 1e-4}, vorticity_input="shear_vort.png"),
+    # elliptical vortex in a box: wall vorticity creation
+    "ellipse": Case(
+        Grid.square(256, "wall"), {"viscosity": 1e-4}, vorticity_input="ellipse_vort.png"
+    ),
+    # Rayleigh-Taylor: density and buoyancy, periodic x, walls y. vic2d's MUDPACK
+    # tolerance (1e-5) shows as a constant 5e-5 offset in the energy
+    "rti": Case(
+        Grid(256, 256, "periodic", "wall"),
+        {"viscosity": 1e-4, "diffusivity": 1e-4, "buoyancy": 1.0, "gravity": (0.0, 1.0)},
+        density_input="rti_temp.png",
+        energy_rtol=1e-4,
+    ),
+    # channel started by a freestream: boundary layers, vic2d's mean-velocity shift
+    "channel": Case(
+        Grid(256, 256, "periodic", "wall"),
+        {"viscosity": 1e-3, "freestream": (1.0, 0.0)},
+        energy_rtol=1e-3,
+    ),
+}
+STEPS = 100
+FRAMES = (50, 100)
+
+
+def read_case_field(path, value_range, grid: Grid) -> np.ndarray:
+    """A vic2d image on ``grid``: drop vic2d's duplicate last node on periodic axes."""
+    f = read_field(path, *value_range, periodic=False)
+    wx, wy = grid.walls
+    return f[: None if wx else -1, : None if wy else -1]
+
+
+@pytest.fixture(scope="module", params=[(c, b) for c in CASES for b in ("numpy", "torch")])
+def run(request):
+    """Run a case for 100 steps; keep the statistics at every step and two frames.
 
     The torch backend runs on the GPU when there is one, in float32 like vic2d.
     """
-    if request.param == "torch":
+    name, backend = request.param
+    if backend == "torch":
         pytest.importorskip("torch")
-    w0 = read_field(DATA / "inputs" / "shear_vort.png", *VORT_RANGE)
-    sim = Simulation(
-        Grid.square(256), w0, viscosity=1e-4, dt=0.01, poisson="fd2", backend=request.param
-    )
-    energy, frames = [], {}
-    for step in range(1, 101):
+    case = CASES[name]
+    inputs = DATA / "inputs"
+    w0 = np.zeros(case.grid.shape)
+    if case.vorticity_input:
+        w0 = read_case_field(inputs / case.vorticity_input, VORT_RANGE, case.grid)
+    kwargs = dict(case.kwargs)
+    if case.density_input:
+        kwargs["density"] = read_case_field(inputs / case.density_input, TEMP_RANGE, case.grid)
+    sim = Simulation(case.grid, w0, dt=0.01, backend=backend, **kwargs)
+
+    stats, frames = [], {}
+    for step in range(1, STEPS + 1):
         sim.step()
-        energy.append(sim.kinetic_energy())
-        if step % 25 == 0:
-            frames[step] = sim.to_numpy(sim.vorticity).astype(np.float64)
-    return np.array(energy), frames
+        stats.append((sim.kinetic_energy(), sim.max_vorticity(), sim.max_speed()))
+        if step in FRAMES:
+            frames[step] = {"vort": sim.to_numpy(sim.vorticity).astype(np.float64)}
+            if sim.density is not None:
+                frames[step]["temp"] = sim.to_numpy(sim.density).astype(np.float64)
+    return name, np.array(stats), frames
 
 
-def test_shear_kinetic_energy_matches_legacy(shear_run):
-    energy, _ = shear_run
-    legacy = read_stats("shear")[:, 2]  # line k is the state after k + 1 steps
-    np.testing.assert_allclose(energy, legacy, rtol=1e-4)
+def test_statistics_match_legacy(run):
+    name, stats, _ = run
+    legacy = read_stats(name)[:STEPS]  # line k is the state after k + 1 steps
+    np.testing.assert_allclose(stats[:, 0], legacy[:, 2], rtol=CASES[name].energy_rtol)
+    np.testing.assert_allclose(stats[:, 1], legacy[:, 3], rtol=1e-3)  # max |w|
+    np.testing.assert_allclose(stats[:, 2], legacy[:, 4], rtol=1e-4)  # max |u|
 
 
-def test_shear_vorticity_matches_legacy_before_roll_up(shear_run):
-    _, frames = shear_run
-    diff = frames[25] - read_vorticity("shear", 25)
-    assert np.abs(diff).max() < 0.2  # peak vorticity is about 30
-    assert np.sqrt(np.mean(diff**2)) < 0.03
-
-
-@pytest.mark.parametrize("step", [50, 75, 100])
-def test_shear_vorticity_stays_close_to_legacy(shear_run, step):
-    _, frames = shear_run
-    diff = frames[step] - read_vorticity("shear", step)
-    assert np.sqrt(np.mean(diff**2)) < 1.0  # under 4 % of the peak vorticity
-
-
-@pytest.fixture(scope="module", params=["numpy", "torch"])
-def ellipse_run(request):
-    """Run the 'ellipse' case (walls all round) for 100 steps."""
-    if request.param == "torch":
-        pytest.importorskip("torch")
-    w0 = read_field(DATA / "inputs" / "ellipse_vort.png", *VORT_RANGE, periodic=False)
-    sim = Simulation(Grid.square(256, "wall"), w0, viscosity=1e-4, dt=0.01, backend=request.param)
-    energy, wmax, frames = [], [], {}
-    for step in range(1, 101):
-        sim.step()
-        energy.append(sim.kinetic_energy())
-        wmax.append(sim.max_vorticity())
-        if step % 50 == 0:
-            frames[step] = sim.to_numpy(sim.vorticity).astype(np.float64)
-    return np.array(energy), np.array(wmax), frames
-
-
-def test_ellipse_energy_and_peak_vorticity_match_legacy(ellipse_run):
-    """With walls MUDPACK converges, and vicflow follows vic2d closely: the energy to
-    2e-5, the peak vorticity (created at the walls on the first step) to 1e-3.
-    Checked by hand to 200 steps: the same, and vorticity within 2e-3."""
-    energy, wmax, _ = ellipse_run
-    stats = read_stats("ellipse")[: len(energy)]
-    np.testing.assert_allclose(energy, stats[:, 2], rtol=3e-5)
-    np.testing.assert_allclose(wmax, stats[:, 3], rtol=1e-3)
-
-
-@pytest.mark.parametrize("step", [50, 100])
-def test_ellipse_vorticity_matches_legacy(ellipse_run, step):
-    _, _, frames = ellipse_run
-    ref = read_field(DATA / "ellipse" / f"vort_{step:06d}.png", *VORT_RANGE, periodic=False)
-    diff = frames[step] - ref
-    # the reference images are quantized to 0.003: this is agreement to the last bit or two
-    assert np.abs(diff).max() < 0.005
-    assert np.sqrt(np.mean(diff**2)) < 0.001
+@pytest.mark.parametrize("step", FRAMES)
+def test_fields_match_legacy_images(run, step):
+    """Within a few quantization steps of the images: 0.003 for vorticity (16-bit),
+    0.008 for density (8-bit)."""
+    name, _, frames = run
+    grid = CASES[name].grid
+    for kind, value_range, tol in (("vort", VORT_RANGE, 0.01), ("temp", TEMP_RANGE, 0.012)):
+        if kind not in frames[step]:
+            continue
+        ref = read_case_field(DATA / name / f"{kind}_{step:06d}.png", value_range, grid)
+        diff = frames[step][kind] - ref
+        assert np.abs(diff).max() < tol, kind
+        assert np.sqrt(np.mean(diff**2)) < tol / 5, kind

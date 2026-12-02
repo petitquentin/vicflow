@@ -5,11 +5,14 @@
 Writes into OUT: the initial condition (ic.png), both runs (legacy/, vicflow/),
 one comparison image per frame (legacy | vicflow | difference), overview.png
 and metrics.txt. With the defaults (1024^2, 400 steps) vic2d takes about a
-minute and the NumPy solver about 7 minutes on an Apple M5.
+minute and the NumPy solver about 7 minutes on an Apple M5 (``--backend torch``:
+seconds on a GPU, in float32).
 
 Both codes start from the same 16-bit PNG, so their initial states are
-identical; differences then come from vic2d's inexact Poisson solve
-(MUDPACK stops at a ~4e-4 error) amplified by the chaotic flow.
+identical. vicflow reproduces vic2d's discrete scheme, including the way it
+sets the mean velocity (``vic2d_mean_flow``); the remaining differences are
+vic2d's iterative Poisson solve (MUDPACK stops at a ~4e-4 error) and float32
+rounding, amplified by the chaotic flow.
 """
 
 from __future__ import annotations
@@ -67,14 +70,16 @@ def run_legacy(vic2d: Path, out: Path, ic: Path, args: argparse.Namespace) -> fl
 def run_vicflow(out: Path, ic: Path, args: argparse.Namespace) -> tuple[float, np.ndarray]:
     out.mkdir(parents=True, exist_ok=True)
     w0 = read_field(ic, -VSCALE, 2 * VSCALE)
-    sim = Simulation(Grid.square(args.n), w0, viscosity=args.viscosity, dt=args.dt)
+    sim = Simulation(
+        Grid.square(args.n), w0, viscosity=args.viscosity, dt=args.dt, backend=args.backend
+    )
     energy = []
     t0 = time.perf_counter()
     for step in range(1, args.steps + 1):
         sim.step()
         energy.append(sim.kinetic_energy())
         if step % args.every == 0:
-            np.save(out / f"vort_{step:06d}.npy", sim.vorticity.astype(np.float32))
+            np.save(out / f"vort_{step:06d}.npy", sim.to_numpy(sim.vorticity).astype(np.float32))
             print(f"  vicflow step {step}", flush=True)
     return time.perf_counter() - t0, np.array(energy)
 
@@ -116,6 +121,7 @@ def main() -> None:
     ap.add_argument("--dt", type=float, default=0.005)
     ap.add_argument("--viscosity", type=float, default=1e-5)
     ap.add_argument("--seed", type=int, default=2026)
+    ap.add_argument("--backend", default="numpy", choices=["numpy", "torch"])
     args = ap.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

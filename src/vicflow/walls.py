@@ -42,3 +42,29 @@ def set_wall_vorticity(omega, u, v, grid: Grid) -> None:
     if wy:
         omega[:, 0] = -(-u[:, 2] + 4 * u[:, 1] - 3 * u[:, 0]) * c
         omega[:, -1] = -(u[:, -3] - 4 * u[:, -2] + 3 * u[:, -1]) * c
+
+
+def vic2d_mean(c, grid: Grid, axis: int) -> float:
+    """Mean of the velocity component along a periodic ``axis``, the way vic2d takes it.
+
+    vic2d's ``find_vels_2d`` sets the mean of ``u`` (periodic x) or ``v``
+    (periodic y) to the freestream. Its mean runs over its own nodes, which
+    include a duplicate of the first node on periodic axes, and wall nodes
+    whose velocity is the slip from a one-sided derivative of psi. In terms
+    of the central-difference value ``c_wall`` our Poisson solver returns on
+    a wall node, that slip is ``2 c_wall - c_next``. ``c`` is the component
+    before no-slip is applied; works on NumPy arrays and torch tensors.
+    """
+    g = c if axis == 0 else c.T  # the periodic axis first
+    if grid.walls[1 - axis]:
+        # columns 0 and -1 are walls: replace them by the one-sided slip
+        def total(f):
+            return f.sum() + (f[..., 0] - f[..., 1]).sum() + (f[..., -1] - f[..., -2]).sum()
+
+        s = total(g) + total(g[0])  # plus the duplicate of the first row
+        count = (g.shape[0] + 1) * g.shape[1]
+    else:
+        # doubly periodic: duplicate first row, first column, and corner
+        s = g.sum() + g[0].sum() + g[:, 0].sum() + g[0, 0]
+        count = (g.shape[0] + 1) * (g.shape[1] + 1)
+    return float(s) / count

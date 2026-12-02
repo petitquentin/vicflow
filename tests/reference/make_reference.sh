@@ -41,6 +41,10 @@ run_case ellipse -vf "$IN/ellipse_vort.png" -vd 1e-4 -step 200 -every 50
 # 3. Rayleigh-Taylor, periodic in x, walls in y, Boussinesq, t = 0..2
 run_case rti     -px -t -tf "$IN/rti_temp.png" -tprint -b 1.0 -vd 1e-4 -td 1e-4 -step 200 -every 50
 
+# 4. channel, periodic in x, walls in y, freestream U = 1 from rest, Re = 1000, t = 0..1:
+#    boundary layers grow on both walls (exercises vic2d's mean-velocity correction)
+run_case channel -px -fs 1.0 0.0 -vd 1e-3 -step 100 -every 50
+
 cd "$OUT"
 commit=$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo unknown)
 dirty=$(git -C "$SRC" diff --quiet HEAD -- src CMakeLists.txt 2>/dev/null || echo " + uncommitted changes")

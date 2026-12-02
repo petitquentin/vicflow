@@ -1,0 +1,1 @@
+vic2d -x 256 -y 256 -dt 0.01 -vscale 100 -vprint -16 -q -px -fs 1.0 0.0 -vd 1e-3 -step 100 -every 50

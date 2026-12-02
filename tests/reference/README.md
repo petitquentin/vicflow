@@ -40,9 +40,10 @@ the top of the domain (`iy = 256`). 16-bit grayscale values `p` decode as
 | Field | Formula |
 |---|---|
 | vorticity (`vort_*.png`, inputs `*_vort.png`) | ω = −100 + 200 · p / 65534 |
-| density (`temp_*.png`, input `rti_temp.png`) | ρ = −1 + 2 · p / 65534 |
+| density input (`rti_temp.png`, 16-bit) | ρ = −1 + 2 · p / 65534 |
+| density output (`temp_*.png`, 8-bit: vic2d ignores `-16` there) | ρ = −1 + 2 · p / 254 |
 
-The precision is about 3·10⁻³ for vorticity and 3·10⁻⁵ for density, so
+The precision is about 3·10⁻³ for vorticity and 8·10⁻³ for the output density, so
 compare with tolerances, and prefer early frames: the flows are unstable and
 small differences grow.
 
