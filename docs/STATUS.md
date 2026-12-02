@@ -10,6 +10,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
 | `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter` | Merged into `dev`; can be deleted. |
+| `petitquentin/vicflow` `feat/color` | Color (step 3 below): in review, not merged yet. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -52,7 +53,43 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-Nothing. Next session: step 3 below (color) on a new branch `feat/color` from `dev`.
+**Color**, branch `feat/color` (`c0690ee`), not merged into `dev` yet: waiting for the review
+findings to be addressed and the user's go-ahead.
+- `Simulation(color=(channels, nx, ny), color_diffusivity=...)`: any number of passive channels
+  (RGB usually), appended after vorticity and density in the same advection pass, so the fused
+  kernels needed no change; `limiter="scalars"` covers them. `color_diffusivity` defaults to the
+  viscosity, like `diffusivity` (vic2d's `-cd` defaults to 1e-3). `diffuse` takes stacked fields.
+- `vicflow.image`: `read_image`, `read_color`, `write_image` (8/16 bits, gray/GA/RGB/RGBA,
+  palettes expanded, y up like vic2d, torch tensors accepted). pypng is now a runtime dependency
+  (pure Python; 2048² 16-bit RGB: 0.6 s to write, 0.2 s to read).
+- New vic2d reference case `rticolor` (`rti` + `-cf rti_color.png -cd 3e-4`, 100 steps): color
+  matches vic2d's 16-bit RGB output to 1.1e-5 (quantization 1.5e-5) on NumPy and MPS; a wrong
+  diffusivity gives 0.05. In vic2d the flow of `rticolor` is bit for bit `rti`'s (passive). All
+  other cases were rerun with the same binary: identical images and stat.dat.
+- Tests: 296 pass on the M5 (Metal), 295 + 1 skip on the RTX (Triton).
+- Cost of 3 channels (with density, `benchmarks/step_time.py --density --color`): RTX 1024²
+  0.50 → 0.91 ms, 4096² 18.6 → 33.3 ms; M5 1024² 3.8 → 7.8 ms, 2048² 19 → 34 ms. Mostly the
+  roll-based diffusion of the extra fields (step 7 below).
+- Demo: 1024 × 512 Rayleigh-Taylor with color bands, 1500 steps in 8 s on the M5, frames and
+  script in `<gallery>/rti-color/`.
+- Demos in the style of markjstock.org/vic2d `img19` ("Magma 19"). Its command, from that page:
+  `vic2d -x 12288 -y 12288 -vd 1e-8 -t -tf run19_12289_bwspread5.png -td 1e-8 -c -cf
+  run19_12289.png -cd 1e-8 -cn 50`, 1500 steps (`-cn 50` is a *fixed* dt = 50/12288; walls all
+  round). Its inputs are not online, but those of the similar run27 are: hundreds of thin
+  horizontal color stripes, and a density equal to the color's luminance with its contrast
+  stretched (correlation 0.98), so the stratification is partly stable, partly unstable.
+  - `<gallery>/palette-strata/`: 7 thick bands, independent density, every interface
+    unstable with large jumps: everything overturns and mixes, then the run blows up at t ≈ 6
+    (max |u| 14 then 200, far above what the potential energy allows: a numerical instability of
+    that setup, not yet understood; not the fixed dt as first written, vic2d also uses one).
+  - `<gallery>/stripes-recipe/`: Mark's recipe (stripes, density from luminance,
+    gravity (0, 1), walls), 1024², dt = 4/n, 1500 steps in 22 s on the M5, stable to t = 6:
+    very close to `img19` in structure. What remains is resolution (12288² and Re = 1e8 there).
+- Not done (vic2d features around color, to decide): re-reading/overlaying the input image
+  during the run (`-cr`), re-injecting edge colors (`overlay_color_tb/lr`), time-integrated
+  color (`-cint`), freezing colors (`move_colors`), resampling an image of another size than the
+  grid. vic2d writes 8-bit color with a factor 256 instead of 255 (outputs ~0.4 % too bright);
+  vicflow uses 255.
 
 ## Next steps, in order
 
@@ -67,7 +104,7 @@ Nothing. Next session: step 3 below (color) on a new branch `feat/color` from `d
    `<gallery>/rti-4096x2048/` with its script. Not done:
    vic2d's variable diffusivity (`-tdf`), heat sources (`-qf`), radial gravity (`-rgrav`),
    strong stratification (`-dr`).
-3. **Color**: RGB as passive scalars, advected by the same kernel (k fields); image input/output.
+3. **Color**: in progress on `feat/color` (see above).
 4. **Masks (obstacles), open boundaries, freestream inflow**. Open boundaries: free-space Poisson
    (Hockney–Eastwood) instead of vic2d's Biot–Savart treecode. Target: flow past a cylinder at Re = 140.
 5. **Particles** (vic2d `particles.c`).

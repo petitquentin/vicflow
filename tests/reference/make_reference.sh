@@ -41,6 +41,11 @@ run_case ellipse -vf "$IN/ellipse_vort.png" -vd 1e-4 -step 200 -every 50
 # 3. Rayleigh-Taylor, periodic in x, walls in y, Boussinesq, t = 0..2
 run_case rti     -px -t -tf "$IN/rti_temp.png" -tprint -b 1.0 -vd 1e-4 -td 1e-4 -step 200 -every 50
 
+# 3b. the same with three color channels (-cf) and their own diffusivity: they are
+#    advected with the density, written as 16-bit RGB out_*.png
+run_case rticolor -px -t -tf "$IN/rti_temp.png" -tprint -cf "$IN/rti_color.png" -cd 3e-4 \
+                  -b 1.0 -vd 1e-4 -td 1e-4 -step 100 -every 50
+
 # 4. channel, periodic in x, walls in y, freestream U = 1 from rest, Re = 1000, t = 0..1:
 #    boundary layers grow on both walls (exercises vic2d's mean-velocity correction)
 run_case channel -px -fs 1.0 0.0 -vd 1e-3 -step 100 -every 50

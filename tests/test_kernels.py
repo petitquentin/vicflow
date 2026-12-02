@@ -88,10 +88,11 @@ GRIDS = [
 
 @pytest.mark.parametrize("grid", GRIDS, ids=str)
 @pytest.mark.parametrize("time_order", [1, 2])
-@pytest.mark.parametrize("limit_from", [None, 0, 2])
-def test_fused_advection_matches_pytorch(grid, time_order, limit_from):
+@pytest.mark.parametrize("limit_from", [None, 0, 1, 2])
+@pytest.mark.parametrize("k", [3, 5])  # 5: vorticity, density and RGB
+def test_fused_advection_matches_pytorch(grid, time_order, limit_from, k):
     backend = fused_backend(grid)
-    fields = backend.asarray(np.random.default_rng(0).standard_normal((3, *grid.shape)))
+    fields = backend.asarray(np.random.default_rng(0).standard_normal((k, *grid.shape)))
     u, v, dt = random_flow(backend, grid, max_cells=6)
     prev = (0.8 * u + 0.1, 1.1 * v - 0.05) if time_order == 2 else (None, None)
 

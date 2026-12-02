@@ -3,10 +3,11 @@
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
 > **Status: early development.** What exists today is the solver on
-> periodic domains and between no-slip walls, with density and buoyancy,
-> validated against vic2d, with a NumPy reference backend and a PyTorch
+> periodic domains and between no-slip walls, with density, buoyancy and
+> color, validated against vic2d, with a NumPy reference backend and a PyTorch
 > backend (CUDA, Apple Silicon, CPU) whose advection runs as a fused native
-> kernel on GPUs (Triton, Metal). Color and scene files come next.
+> kernel on GPUs (Triton, Metal). Obstacles, open boundaries and scene files
+> come next.
 
 ## Method
 
@@ -70,6 +71,28 @@ sim = Simulation(
     buoyancy=1.0,
     limiter="scalars",
 )
+```
+
+Color is a stack of passive scalars of shape `(channels, nx, ny)`, usually
+RGB, carried and diffused (`color_diffusivity`) in the same advection pass.
+`vicflow.image` reads and writes PNGs (8 or 16 bits per channel) with y
+pointing up, like vic2d; the image needs one pixel per node:
+
+```python
+from vicflow.image import read_color, write_image
+
+color = read_color("start.png")  # (3, width, height), values in [0, 1]
+sim = Simulation(
+    grid,
+    vorticity,
+    viscosity=1e-5,
+    dt=0.002,
+    color=color,
+    color_diffusivity=1e-6,
+    limiter="scalars",
+)
+sim.run(500)
+write_image("frame.png", sim.color, bits=16)
 ```
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick

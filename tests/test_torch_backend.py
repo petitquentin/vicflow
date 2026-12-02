@@ -210,3 +210,33 @@ def test_gpu_float32_matches_numpy_with_density(grid, limiter):
     assert np.abs(rho - ref.density).max() < 1e-4 * np.abs(ref.density).max()
     w = sim.to_numpy(sim.vorticity)
     assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()
+
+
+def color_run(grid, steps, **kwargs):
+    """A density run that also carries three color channels."""
+    n = max(grid.shape)
+    nx, ny = grid.shape
+    rgb = np.stack([smooth_random_vorticity(n, seed=s)[:nx, :ny] for s in (2, 3, 4)])
+    return density_run(grid, steps, color=0.5 + rgb / 100, color_diffusivity=2e-4, **kwargs)
+
+
+@pytest.mark.parametrize("limiter", ["none", "scalars"])
+@pytest.mark.parametrize("grid", [Grid(40, 32), *WALLED_GRIDS], ids=str)
+def test_torch_cpu_float64_reproduces_numpy_with_color(grid, limiter):
+    kwargs = {"time_order": 2, "limiter": limiter}
+    ref = color_run(grid, 10, **kwargs)
+    sim = color_run(grid, 10, backend="torch", device="cpu", dtype=np.float64, **kwargs)
+    np.testing.assert_allclose(sim.to_numpy(sim.color), ref.color, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(sim.to_numpy(sim.density), ref.density, rtol=0, atol=1e-12)
+
+
+@pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
+@pytest.mark.parametrize("limiter", ["none", "scalars"])
+@pytest.mark.parametrize("grid", [Grid(40, 32), *WALLED_GRIDS], ids=str)
+def test_gpu_float32_matches_numpy_with_color(grid, limiter):
+    ref = color_run(grid, 20, limiter=limiter)
+    sim = color_run(grid, 20, backend="torch", limiter=limiter)
+    assert sim.color.device.type == ACCELERATOR
+    # the color varies by +-0.01 around 0.5: compare its variations
+    rgb = sim.to_numpy(sim.color)
+    assert np.abs(rgb - ref.color).max() < 1e-3 * np.abs(ref.color - 0.5).max()

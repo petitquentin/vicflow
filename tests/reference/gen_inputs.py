@@ -4,6 +4,7 @@ Usage:  uv run --no-project --with numpy --with pypng python gen_inputs.py OUTDI
 
 Values are encoded so that vic2d's read_png (src/inout.c) decodes them as:
   16-bit grayscale:  v = vmin + vrange * p / 65534
+  16-bit RGB (-cf):  v = p / 65535 per channel
 with (vmin, vrange) = (-vscale, 2*vscale) for -vf and (-1, 2) for -tf.
 Arrays are indexed [ix, iy] like the C code, with x = ix/(n-1), y = iy/(n-1)
 and iy = 0 at the bottom of the image.
@@ -26,6 +27,13 @@ def write_gray16(path, field, vmin, vrange):
         png.Writer(rows.shape[1], rows.shape[0], greyscale=True, bitdepth=16).write(
             f, rows.tolist()
         )
+
+
+def write_rgb16(path, rgb):
+    p = np.clip(np.rint(rgb * 65535), 0, 65535).astype(np.uint16)  # (3, nx, ny)
+    rows = np.flipud(p.transpose(2, 1, 0)).reshape(p.shape[2], -1)  # top-down, RGBRGB...
+    with open(path, "wb") as f:
+        png.Writer(p.shape[1], p.shape[2], greyscale=False, bitdepth=16).write(f, rows.tolist())
 
 
 def main(out):
@@ -54,6 +62,14 @@ def main(out):
     #    with vic2d's default gravity, the -1 fluid must sit on top to be unstable
     t = -np.tanh((y - 0.5 - 0.01 * np.cos(2 * np.pi * 4 * x)) / 0.01)
     write_gray16(out / "rti_temp.png", t, -1.0, 2.0)
+
+    # 4. Color for the Rayleigh-Taylor case, smooth and within [0.1, 0.9] so that
+    #    M4' overshoots are not clipped by the 16-bit output: red marks the two
+    #    fluids, green is a periodic pattern, blue a blob on the interface
+    red = 0.5 + 0.4 * np.tanh((y - 0.5) / 0.02)
+    green = 0.5 + 0.35 * np.cos(2 * np.pi * 4 * x) * np.cos(2 * np.pi * 2 * y)
+    blue = 0.1 + 0.8 * np.exp(-((x - 0.4) ** 2 + (y - 0.5) ** 2) / 0.01)
+    write_rgb16(out / "rti_color.png", np.stack([red, green, blue]))
 
     print("wrote", ", ".join(sorted(p.name for p in out.glob("*.png"))))
 
