@@ -37,7 +37,8 @@ print(sim.time, sim.kinetic_energy())
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
 the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
-with a fused advection kernel (Triton on NVIDIA/AMD, Metal on Apple Silicon).
+with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon; AMD/ROCm
+should work through Triton but is untested).
 PyTorch wheels on PyPI target recent CUDA drivers; with an older NVIDIA driver
 (CUDA 12.x), install torch from https://download.pytorch.org/whl/cu126 first.
 

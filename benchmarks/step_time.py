@@ -5,8 +5,8 @@
 
 A config is ``numpy`` or ``torch:<device>`` (cpu, cuda, mps), optionally
 followed by ``:pytorch`` to disable the fused native advection kernel, e.g.
-``torch:cuda:pytorch``. Unavailable devices are skipped. NumPy runs in
-float64 and is skipped above --numpy-max (seconds per step there); torch runs
+``torch:cuda:pytorch``. Unavailable devices are skipped with a message. NumPy
+runs in float64 and is skipped for grids larger than --numpy-max; torch runs
 in float32. The table header tells which advection path each column used.
 Prints milliseconds per step, and million grid nodes updated per second.
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import sys
 import time
 
 import numpy as np
@@ -52,7 +53,16 @@ def available_devices() -> list[str]:
 
 def parse(config: str) -> tuple[str, str | None, bool]:
     """'torch:cuda:pytorch' -> ('torch', 'cuda', fused=False)."""
-    backend, device, path = (config.split(":") + [None, None])[:3]
+    parts = config.split(":")
+    valid = (parts == ["numpy"]) or (
+        parts[0] == "torch"
+        and len(parts) in (2, 3)
+        and parts[1] in ("cpu", "cuda", "mps")
+        and parts[2:] in ([], ["pytorch"])
+    )
+    if not valid:
+        raise SystemExit(f"invalid config {config!r}: numpy, or torch:<cpu|cuda|mps>[:pytorch]")
+    backend, device, path = (parts + [None, None])[:3]
     return backend, device, path != "pytorch"
 
 
@@ -121,7 +131,13 @@ def main() -> None:
     args = ap.parse_args()
 
     available = available_devices()
-    configs = [c for c in (args.configs or available) if ":".join(c.split(":")[:2]) in available]
+    configs = []
+    for c in args.configs or available:
+        parse(c)  # exits on a malformed config
+        if ":".join(c.split(":")[:2]) in available:
+            configs.append(c)
+        else:
+            print(f"# skipping {c}: not available here", file=sys.stderr)
     print(f"# {platform.node()} {platform.machine()}, time_order={args.time_order}")
     try:
         import torch

@@ -22,7 +22,7 @@ class NumpyBackend:
         return np.array(a, dtype=self.dtype)
 
     def to_numpy(self, a) -> np.ndarray:
-        return np.asarray(a)
+        return np.array(a, copy=True)
 
     def velocity(self, omega):
         return self._poisson.velocity(omega)

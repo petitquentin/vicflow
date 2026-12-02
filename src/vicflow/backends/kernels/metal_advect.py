@@ -38,17 +38,19 @@ struct Stencil {
     float wy[4];
 };
 
-inline Stencil stencil(float px, float py, int nx, int ny) {
+// stencil at (ix + dx, iy + dy): integer node indices plus float offsets in
+// cells, so that a small offset keeps its float32 precision at any grid size
+inline Stencil stencil(int ix, int iy, float dx, float dy, int nx, int ny) {
     Stencil s;
-    float fx = floor(px);
-    float fy = floor(py);
-    m4p(px - fx, s.wx);
-    m4p(py - fy, s.wy);
-    int ix = int(fx) - 1;
-    int iy = int(fy) - 1;
+    float fx = floor(dx);
+    float fy = floor(dy);
+    m4p(dx - fx, s.wx);
+    m4p(dy - fy, s.wy);
+    int x0 = ix + int(fx) - 1;
+    int y0 = iy + int(fy) - 1;
     for (int a = 0; a < 4; ++a) {
-        s.row[a] = wrap(ix + a, nx) * ny;
-        s.col[a] = wrap(iy + a, ny);
+        s.row[a] = wrap(x0 + a, nx) * ny;
+        s.col[a] = wrap(y0 + a, ny);
     }
     return s;
 }
@@ -83,24 +85,25 @@ kernel void advect(device const float* fields [[buffer(0)]],
     int n = nx * ny;
     int i = int(gid);
     if (i >= n) return;
-    float x = float(i / ny);
-    float y = float(i % ny);
+    int ix = i / ny;
+    int iy = i % ny;
 
+    // displacements from the node, not absolute positions (see torch_backend)
     float k1u = u_end[i];
     float k1v = v_end[i];
-    Stencil st = stencil(x - 0.5f * s * k1u, y - 0.5f * s * k1v, nx, ny);
+    Stencil st = stencil(ix, iy, -0.5f * s * k1u, -0.5f * s * k1v, nx, ny);
     float k2u = gather(u_mid, st);
     float k2v = gather(v_mid, st);
-    st = stencil(x - 0.5f * s * k2u, y - 0.5f * s * k2v, nx, ny);
+    st = stencil(ix, iy, -0.5f * s * k2u, -0.5f * s * k2v, nx, ny);
     float k3u = gather(u_mid, st);
     float k3v = gather(v_mid, st);
-    st = stencil(x - s * k3u, y - s * k3v, nx, ny);
+    st = stencil(ix, iy, -s * k3u, -s * k3v, nx, ny);
     float k4u = gather(u_now, st);
     float k4v = gather(v_now, st);
-    float px = x - s * (k1u + 2.0f * k2u + 2.0f * k3u + k4u) / 6.0f;
-    float py = y - s * (k1v + 2.0f * k2v + 2.0f * k3v + k4v) / 6.0f;
+    float dx = -s * (k1u + 2.0f * k2u + 2.0f * k3u + k4u) / 6.0f;
+    float dy = -s * (k1v + 2.0f * k2v + 2.0f * k3v + k4v) / 6.0f;
 
-    st = stencil(px, py, nx, ny);
+    st = stencil(ix, iy, dx, dy, nx, ny);
     for (long f = 0; f < nfields; ++f) {
         long base = f * long(n);  // k * n can exceed 2^31 with several fields
         out[base + i] = gather(fields + base, st);

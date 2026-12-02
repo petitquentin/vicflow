@@ -3,9 +3,10 @@ import pytest
 from test_solver import smooth_random_vorticity
 
 from vicflow import Grid, Simulation
+from vicflow.advect import advect as numpy_advect
 
 torch = pytest.importorskip("torch")
-from vicflow.backends.torch_backend import default_device  # noqa: E402
+from vicflow.backends.torch_backend import TorchBackend, default_device  # noqa: E402
 
 ACCELERATOR = default_device().type if default_device().type != "cpu" else None
 
@@ -31,6 +32,39 @@ def test_torch_cpu_float64_reproduces_numpy(time_order, poisson):
     )
     np.testing.assert_allclose(sim.to_numpy(sim.vorticity), ref.vorticity, rtol=0, atol=1e-10)
     np.testing.assert_allclose(sim.to_numpy(sim.u), ref.u, rtol=0, atol=1e-10)
+
+
+def translation_error(backend: TorchBackend, steps: int = 50) -> float:
+    """Max difference with NumPy float64 after translating a sine along the grid's long axis.
+
+    0.3 cells per step, so that the departure points fall between nodes.
+    """
+    grid = backend.grid
+    long_axis = 0 if grid.nx > grid.ny else 1
+    n = grid.shape[long_axis]
+    profile = np.sin(2 * np.pi * np.arange(n) / 64)
+    f = np.broadcast_to(np.expand_dims(profile, 1 - long_axis), grid.shape)[None]
+    dt = 0.01
+    vel = [np.zeros(grid.shape), np.zeros(grid.shape)]
+    vel[long_axis][:] = 0.3 * grid.h / dt
+
+    ref = f.copy()
+    out = backend.asarray(f)
+    u, v = (backend.asarray(c) for c in vel)
+    for _ in range(steps):
+        ref = numpy_advect(ref, *vel, dt, grid.h)
+        out = backend.advect(out, u, v, dt, grid.h)
+    return float(np.abs(backend.to_numpy(out) - ref).max())
+
+
+@pytest.mark.parametrize("device", ["cpu"] + ([ACCELERATOR] if ACCELERATOR else []))
+@pytest.mark.parametrize("shape", [(16384, 4), (4, 16384)])
+def test_float32_precision_does_not_degrade_with_grid_size(device, shape):
+    """Absolute float32 positions near index 16384 are off by ~1e-3 cells (error ~1e-3 here);
+    the backtrace must work with displacements from the nodes instead (error ~3e-6)."""
+    backend = TorchBackend(Grid(*shape), "fd2", np.float32, device)
+    backend.use_fused_kernel = False
+    assert translation_error(backend) < 2e-5
 
 
 @pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
@@ -62,3 +96,37 @@ def test_mps_rejects_float64():
 def test_numpy_backend_rejects_a_gpu_device():
     with pytest.raises(ValueError, match="CPU only"):
         Simulation(Grid.square(16), np.zeros((16, 16)), viscosity=0.0, dt=0.01, device="mps")
+
+
+def test_torch_dtypes_and_tensors_are_accepted():
+    w = smooth_random_vorticity(16)
+    sim = Simulation(
+        Grid.square(16),
+        w,
+        viscosity=0.0,
+        dt=0.01,
+        backend="torch",
+        device="cpu",
+        dtype=torch.float64,
+    )
+    assert sim.vorticity.dtype == torch.float64
+    # a tensor, possibly on another device, is copied, not aliased
+    t = torch.as_tensor(w, dtype=torch.float32, device=default_device())
+    sim = Simulation(Grid.square(16), t, viscosity=0.0, dt=0.01, backend="torch", device="cpu")
+    t[0, 0] = 1e3
+    assert sim.to_numpy(sim.vorticity)[0, 0] != 1e3
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_to_numpy_returns_a_copy(backend):
+    sim = Simulation(
+        Grid.square(16),
+        smooth_random_vorticity(16),
+        viscosity=0.0,
+        dt=0.01,
+        backend=backend,
+        device="cpu",
+    )
+    w = sim.to_numpy(sim.vorticity)
+    w[0, 0] = 1e3
+    assert sim.to_numpy(sim.vorticity)[0, 0] != 1e3
