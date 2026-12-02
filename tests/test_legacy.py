@@ -15,17 +15,24 @@ from legacy import DATA, VORT_RANGE, read_field, read_stats, read_vorticity
 from vicflow import Grid, Simulation
 
 
-@pytest.fixture(scope="module")
-def shear_run():
-    """Run the 'shear' case for 100 steps; keep the energy at every step and four frames."""
+@pytest.fixture(scope="module", params=["numpy", "torch"])
+def shear_run(request):
+    """Run the 'shear' case for 100 steps; keep the energy at every step and four frames.
+
+    The torch backend runs on the GPU when there is one, in float32 like vic2d.
+    """
+    if request.param == "torch":
+        pytest.importorskip("torch")
     w0 = read_field(DATA / "inputs" / "shear_vort.png", *VORT_RANGE)
-    sim = Simulation(Grid.square(256), w0, viscosity=1e-4, dt=0.01, poisson="fd2")
+    sim = Simulation(
+        Grid.square(256), w0, viscosity=1e-4, dt=0.01, poisson="fd2", backend=request.param
+    )
     energy, frames = [], {}
     for step in range(1, 101):
         sim.step()
         energy.append(sim.kinetic_energy())
         if step % 25 == 0:
-            frames[step] = sim.vorticity.copy()
+            frames[step] = sim.to_numpy(sim.vorticity).astype(np.float64)
     return np.array(energy), frames
 
 

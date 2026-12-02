@@ -2,9 +2,10 @@
 
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
-> **Status: early development.** What exists today is the NumPy reference
-> solver on doubly periodic domains, validated against vic2d. GPU backends,
-> walls, density, color and scene files come next.
+> **Status: early development.** What exists today is the solver on doubly
+> periodic domains, validated against vic2d, with a NumPy reference backend
+> and a PyTorch backend (CUDA, Apple Silicon, CPU). Native GPU kernels, walls,
+> density, color and scene files come next.
 
 ## Method
 
@@ -31,6 +32,15 @@ vorticity = np.sin(2 * np.pi * x) * np.sin(2 * np.pi * y)
 sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01)
 sim.run(100)
 print(sim.time, sim.kinetic_energy())
+```
+
+On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
+the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32:
+
+```python
+sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01, backend="torch")
+sim.run(100)
+w = sim.to_numpy(sim.vorticity)
 ```
 
 ## Development

@@ -1,0 +1,34 @@
+"""NumPy backend: the reference implementation."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .. import advect as _advect
+from .. import diffusion as _diffusion
+from ..grid import Grid
+from ..poisson import PeriodicPoisson, Scheme
+
+
+class NumpyBackend:
+    name = "numpy"
+    device = "cpu"
+
+    def __init__(self, grid: Grid, poisson: Scheme, dtype=None) -> None:
+        self.dtype = np.dtype(np.float64 if dtype is None else dtype)
+        self._poisson = PeriodicPoisson(grid, poisson)
+
+    def asarray(self, a) -> np.ndarray:
+        return np.array(a, dtype=self.dtype)
+
+    def to_numpy(self, a) -> np.ndarray:
+        return np.asarray(a)
+
+    def velocity(self, omega):
+        return self._poisson.velocity(omega)
+
+    def diffuse(self, field, nu, dt, h):
+        return _diffusion.diffuse(field, nu, dt, h)
+
+    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None):
+        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev)
