@@ -17,10 +17,11 @@ class Simulation:
 
     Each step follows vic2d's order of operations:
 
+    0. with a density field: add the vorticity buoyancy creates over the step,
     1. set the vorticity on the walls from the current velocity (no-slip),
     2. diffuse the vorticity (explicit, sub-stepped): this is how the walls
-       feed vorticity into the fluid,
-    3. advect it semi-Lagrangially through the current velocity,
+       feed vorticity into the fluid; diffuse the density,
+    3. advect both semi-Lagrangially through the current velocity,
     4. set the wall vorticity again (as vic2d does, from the same velocity),
     5. solve for the new velocity, zero on the walls.
 
@@ -43,11 +44,14 @@ class Simulation:
     Order 1 is the default so that results match vic2d.
 
     A ``density`` field (optional) is carried by the flow, diffuses with
-    ``diffusivity`` (default: the viscosity) and creates vorticity through
-    buoyancy (Boussinesq): ``d(omega)/dt += buoyancy * (g_y d(rho)/dx -
-    g_x d(rho)/dy)``. With the default ``gravity = (0, -1)``, positive
-    density is heavy and sinks. vic2d's ``-t`` scalar behaves the same with
-    its default gravity ``(0, 1)``: pass ``gravity=(0, 1)`` to match it.
+    ``diffusivity`` and creates vorticity through buoyancy (Boussinesq):
+    ``d(omega)/dt += buoyancy * (g_y d(rho)/dx - g_x d(rho)/dy)``. With the
+    default ``gravity = (0, -1)``, positive density is heavy and sinks.
+    vic2d uses the same formula with gravity ``(0, 1)`` by default, so its
+    positive ``-t`` scalar rises (a temperature): pass ``gravity=(0, 1)`` to
+    reproduce a vic2d run. ``diffusivity`` defaults to the viscosity (Prandtl
+    number 1), where vic2d's ``-td`` defaults to 1e-3. Like vic2d's, the wall
+    diffusion stencil does not conserve the density exactly.
 
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
@@ -79,6 +83,10 @@ class Simulation:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
         if density is not None and np.shape(density) != grid.shape:
             raise ValueError(f"density has shape {np.shape(density)}, grid is {grid.shape}")
+        if density is None and (
+            diffusivity is not None or buoyancy != 1.0 or tuple(gravity) != (0.0, -1.0)
+        ):
+            raise ValueError("diffusivity, buoyancy and gravity need a density field")
         if time_order not in (1, 2):
             raise ValueError(f"time_order must be 1 or 2, got {time_order!r}")
         for axis, wall in enumerate(grid.walls):

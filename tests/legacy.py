@@ -38,3 +38,25 @@ def read_stats(case: str) -> np.ndarray:
     after ``k + 1`` steps while the time column still shows ``k * dt``.
     """
     return np.loadtxt(DATA / case / "stat.dat")
+
+
+def vic2d_energy(u: np.ndarray, v: np.ndarray, walls: tuple[bool, bool]) -> float:
+    """Kinetic energy the way vic2d's stat.dat computes it, for comparisons.
+
+    vic2d sums 0.5 (u^2 + v^2) over its own nodes (periodic axes carry a
+    duplicate of the first node) with trapezoidal weights, sequentially in a
+    float32 accumulator, x outer and y inner: on smooth fields that alone
+    differs from an exact sum by up to ~1e-3.
+    """
+    u, v = np.asarray(u, np.float32), np.asarray(v, np.float32)
+    if not walls[0]:
+        u, v = np.vstack([u, u[:1]]), np.vstack([v, v[:1]])
+    if not walls[1]:
+        u, v = np.hstack([u, u[:, :1]]), np.hstack([v, v[:, :1]])
+    nx, ny = u.shape
+    wx = np.full(nx, 1 / ((nx - 1) * (ny - 1)), np.float32)
+    wx[[0, -1]] *= np.float32(0.5)
+    wy = np.ones(ny, np.float32)
+    wy[[0, -1]] = np.float32(0.5)
+    terms = (wx[:, None] * wy[None, :]) * (u * u + v * v)
+    return float(np.cumsum(terms.ravel(), dtype=np.float32)[-1]) / 2

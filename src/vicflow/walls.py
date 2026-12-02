@@ -44,7 +44,7 @@ def set_wall_vorticity(omega, u, v, grid: Grid) -> None:
         omega[:, -1] = -(u[:, -3] - 4 * u[:, -2] + 3 * u[:, -1]) * c
 
 
-def vic2d_mean(c, grid: Grid, axis: int) -> float:
+def vic2d_mean(c, grid: Grid, axis: int):
     """Mean of the velocity component along a periodic ``axis``, the way vic2d takes it.
 
     vic2d's ``find_vels_2d`` sets the mean of ``u`` (periodic x) or ``v``
@@ -53,7 +53,11 @@ def vic2d_mean(c, grid: Grid, axis: int) -> float:
     whose velocity is the slip from a one-sided derivative of psi. In terms
     of the central-difference value ``c_wall`` our Poisson solver returns on
     a wall node, that slip is ``2 c_wall - c_next``. ``c`` is the component
-    before no-slip is applied; works on NumPy arrays and torch tensors.
+    before no-slip is applied; works on NumPy arrays and torch tensors, and
+    returns a scalar of the same kind (no GPU synchronization).
+
+    The slip formula assumes the "fd2" Poisson scheme; with "spectral" this
+    is still an O(h) shift, but no longer exactly vic2d's.
     """
     g = c if axis == 0 else c.T  # the periodic axis first
     if grid.walls[1 - axis]:
@@ -67,4 +71,4 @@ def vic2d_mean(c, grid: Grid, axis: int) -> float:
         # doubly periodic: duplicate first row, first column, and corner
         s = g.sum() + g[0].sum() + g[:, 0].sum() + g[0, 0]
         count = (g.shape[0] + 1) * (g.shape[1] + 1)
-    return float(s) / count
+    return s / count

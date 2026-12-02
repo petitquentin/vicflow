@@ -27,6 +27,8 @@ and 16-bit output.
 | `shear` | periodic x, y | double shear layer (Minion & Brown, thick, ρ = 30), Re = 10⁴ | 100 (t = 1) | every 25 | advection, periodic Poisson, diffusion |
 | `ellipse` | walls on all sides | elliptical vortex (Koumoutsakos type I), Re = 10⁴ | 200 (t = 2) | every 50 | wall vorticity creation, Dirichlet Poisson |
 | `rti` | periodic x, walls y | Rayleigh-Taylor, Boussinesq (`-b 1`), Re = Pe = 10⁴ | 200 (t = 2) | every 50 | baroclinic vorticity, scalar transport |
+| `channel` | periodic x, walls y | freestream (1, 0) from rest, Re = 10³ | 100 (t = 1) | every 50 | boundary layers, vic2d's mean-velocity shift |
+| `ychan` | walls x, periodic y | freestream (0, 1) from rest, Re = 10³ | 100 (t = 1) | every 50 | the same, other axis |
 
 Each `data/<case>/` holds `command.txt` (exact command line), `stat.dat`
 (per step: step, time, kinetic energy, max |ω|, max |u|, Courant number,

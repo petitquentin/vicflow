@@ -8,15 +8,16 @@ converges to its 1e-5 tolerance). The fields then agree to the 8- or 16-bit
 precision of the reference images over the first 100 steps, on NumPy and on
 the GPU in float32.
 
-vic2d's stat.dat sums the kinetic energy in float32, sequentially: that alone
-is off by up to ~6e-4 on smooth fields (the channel), hence the tolerances.
+vic2d's stat.dat sums the kinetic energy in float32, sequentially, which alone
+is off by up to ~1e-3 on smooth fields: the energy is compared after summing
+it the same way (``legacy.vic2d_energy``).
 """
 
 from dataclasses import dataclass, field
 
 import numpy as np
 import pytest
-from legacy import DATA, TEMP_RANGE, VORT_RANGE, read_field, read_stats
+from legacy import DATA, TEMP_RANGE, VORT_RANGE, read_field, read_stats, vic2d_energy
 
 from vicflow import Grid, Simulation
 
@@ -46,11 +47,9 @@ CASES = {
         energy_rtol=1e-4,
     ),
     # channel started by a freestream: boundary layers, vic2d's mean-velocity shift
-    "channel": Case(
-        Grid(256, 256, "periodic", "wall"),
-        {"viscosity": 1e-3, "freestream": (1.0, 0.0)},
-        energy_rtol=1e-3,
-    ),
+    "channel": Case(Grid(256, 256, "periodic", "wall"), {"viscosity": 1e-3, "freestream": (1, 0)}),
+    # the same along y
+    "ychan": Case(Grid(256, 256, "wall", "periodic"), {"viscosity": 1e-3, "freestream": (0, 1)}),
 }
 STEPS = 100
 FRAMES = (50, 100)
@@ -85,7 +84,8 @@ def run(request):
     stats, frames = [], {}
     for step in range(1, STEPS + 1):
         sim.step()
-        stats.append((sim.kinetic_energy(), sim.max_vorticity(), sim.max_speed()))
+        energy = vic2d_energy(sim.to_numpy(sim.u), sim.to_numpy(sim.v), case.grid.walls)
+        stats.append((energy, sim.max_vorticity(), sim.max_speed()))
         if step in FRAMES:
             frames[step] = {"vort": sim.to_numpy(sim.vorticity).astype(np.float64)}
             if sim.density is not None:
