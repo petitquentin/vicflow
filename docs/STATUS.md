@@ -122,6 +122,15 @@ Commits `c0690ee` (feature), `150c8ec` (review fixes; the review found no correc
 
 ## Findings to keep in mind
 
+- **`time_order=1` (vic2d's frozen velocity) blows up next to walls at large time steps.**
+  `stripes.py` (Mark Stock's recipe, walls all round, ν = κ = 1e-7, dt = 4/1024 ≈ vic2d's
+  `-cn 50` at 12288) at 8192², 2026-12-02 on the RTX: max |ω| sits on the side wall x = 1 from
+  t = 1.25 and explodes there at t ≈ 1.75 (max |u| 0.2 → 22 by t = 2.5, ~6 cells/step before).
+  Stable to t = 3 with `time_order=2` (same dt, +25 % time) or with dt/2. Also stable at 4096²
+  with either order. vic2d runs this scheme at `-cn 50` on 12288² according to its page; why it
+  survives there is not understood. Candidate change for the user: default `time_order=2` for art
+  runs (it breaks bit-matching vic2d, which the legacy tests pin with `time_order=1`).
+
 - In periodic runs vic2d's MUDPACK never converges (stops at 10 cycles, relative error ~4e-4 vs a
   1e-5 target); with walls it converges to 1e-5. This is NOT what made vicflow and vic2d drift
   apart in periodic runs, as first thought: that was vic2d's mean-velocity shift (next point).
