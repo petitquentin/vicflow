@@ -72,10 +72,19 @@ findings to be addressed and the user's go-ahead.
   roll-based diffusion of the extra fields (step 7 below).
 - Demo: 1024 × 512 Rayleigh-Taylor with color bands, 1500 steps in 8 s on the M5, frames and
   script in `<gallery>/rti-color/`.
-- Second demo in the style of markjstock.org/vic2d `img19` (red palette bands with a grain
-  texture, 7 layers, all interfaces unstable), 1024² on the M5, `<gallery>/palette-strata/`:
-  good look at t = 3–4, then it blows up at t ≈ 6 (29 cells/step) because dt is fixed. vicflow
-  has no adaptive time step yet (vic2d adapts dt to a Courant number): needed for long art runs.
+- Demos in the style of markjstock.org/vic2d `img19` ("Magma 19"). Its command, from that page:
+  `vic2d -x 12288 -y 12288 -vd 1e-8 -t -tf run19_12289_bwspread5.png -td 1e-8 -c -cf
+  run19_12289.png -cd 1e-8 -cn 50`, 1500 steps (`-cn 50` is a *fixed* dt = 50/12288; walls all
+  round). Its inputs are not online, but those of the similar run27 are: hundreds of thin
+  horizontal color stripes, and a density equal to the color's luminance with its contrast
+  stretched (correlation 0.98), so the stratification is partly stable, partly unstable.
+  - `<gallery>/palette-strata/`: 7 thick bands, independent density, every interface
+    unstable with large jumps: everything overturns and mixes, then the run blows up at t ≈ 6
+    (max |u| 14 then 200, far above what the potential energy allows: a numerical instability of
+    that setup, not yet understood; not the fixed dt as first written, vic2d also uses one).
+  - `<gallery>/stripes-recipe/`: Mark's recipe (stripes, density from luminance,
+    gravity (0, 1), walls), 1024², dt = 4/n, 1500 steps in 22 s on the M5, stable to t = 6:
+    very close to `img19` in structure. What remains is resolution (12288² and Re = 1e8 there).
 - Not done (vic2d features around color, to decide): re-reading/overlaying the input image
   during the run (`-cr`), re-injecting edge colors (`overlay_color_tb/lr`), time-integrated
   color (`-cint`), freezing colors (`move_colors`), resampling an image of another size than the
