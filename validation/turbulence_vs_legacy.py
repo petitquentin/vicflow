@@ -10,7 +10,7 @@ seconds on a GPU, in float32).
 
 Both codes start from the same 16-bit PNG, so their initial states are
 identical. vicflow reproduces vic2d's discrete scheme, including the way it
-sets the mean velocity (``vic2d_mean_flow``); the remaining differences are
+sets the mean velocity (``vic2d_mean_flow=True``, set here); the remaining differences are
 vic2d's iterative Poisson solve (MUDPACK stops at a ~4e-4 error) and float32
 rounding, amplified by the chaotic flow.
 """
@@ -71,7 +71,12 @@ def run_vicflow(out: Path, ic: Path, args: argparse.Namespace) -> tuple[float, n
     out.mkdir(parents=True, exist_ok=True)
     w0 = read_field(ic, -VSCALE, 2 * VSCALE)
     sim = Simulation(
-        Grid.square(args.n), w0, viscosity=args.viscosity, dt=args.dt, backend=args.backend
+        Grid.square(args.n),
+        w0,
+        viscosity=args.viscosity,
+        dt=args.dt,
+        backend=args.backend,
+        vic2d_mean_flow=True,
     )
     energy = []
     t0 = time.perf_counter()

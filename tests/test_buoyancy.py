@@ -59,8 +59,8 @@ def test_density_shape_is_checked():
 @pytest.mark.parametrize("grid", [Grid(24, 16), Grid(24, 16, "periodic", "wall")], ids=str)
 @pytest.mark.parametrize("vic2d_mean_flow", [True, False])
 def test_mean_flow_along_periodic_axes(grid, vic2d_mean_flow):
-    """By default the velocity is shifted uniformly so that vic2d's mean (duplicate nodes,
-    wall slip) is the freestream; otherwise the freestream is simply added."""
+    """With vic2d_mean_flow the velocity is shifted uniformly so that vic2d's mean (duplicate
+    nodes, wall slip) is the freestream; by default the freestream is simply added."""
     w = np.random.default_rng(0).standard_normal(grid.shape)
     sim = Simulation(
         grid, w, viscosity=0, dt=0.01, freestream=(0.5, 0.0), vic2d_mean_flow=vic2d_mean_flow

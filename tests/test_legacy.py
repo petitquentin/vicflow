@@ -1,7 +1,7 @@
 """Compare vicflow with the legacy vic2d runs in tests/reference/data.
 
-vicflow reproduces vic2d's discrete scheme, including how it sets the mean
-velocity on periodic axes (``vic2d_mean_flow``). The "fd2" Poisson scheme
+vicflow reproduces vic2d's discrete scheme, including, with
+``vic2d_mean_flow=True``, how it sets the mean velocity on periodic axes. The "fd2" Poisson scheme
 solves the same discrete system as vic2d, exactly (FFT) where vic2d iterates
 with MUDPACK (which on periodic grids stops at a ~4e-4 error, and with walls
 converges to its 1e-5 tolerance). The fields then agree to the 8- or 16-bit
@@ -79,7 +79,7 @@ def run(request):
     kwargs = dict(case.kwargs)
     if case.density_input:
         kwargs["density"] = read_case_field(inputs / case.density_input, TEMP_RANGE, case.grid)
-    sim = Simulation(case.grid, w0, dt=0.01, backend=backend, **kwargs)
+    sim = Simulation(case.grid, w0, dt=0.01, backend=backend, vic2d_mean_flow=True, **kwargs)
 
     stats, frames = [], {}
     for step in range(1, STEPS + 1):

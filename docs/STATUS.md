@@ -43,8 +43,8 @@ The legacy binary used as an oracle is built from the fork:
 - Branch `feat/density` (step 2 below): density transport and buoyancy, in NumPy and
   PyTorch (the fused kernels already advect several fields). Matches vic2d's `rti` case, and a
   new `channel` case (freestream in a periodic channel) that exposed vic2d's mean-velocity
-  shift, now reproduced by default (`vic2d_mean_flow`). Tests pass on MPS and CUDA. Left:
-  review, then the user's go to merge into `dev` and push. Then color.
+  shift, reproduced on demand (`vic2d_mean_flow=True`). Reviewed, findings fixed. Tests pass
+  on MPS and CUDA. Left: the user's go to merge into `dev` and push. Then color.
 
 ## Next steps, in order
 
@@ -77,8 +77,10 @@ The legacy binary used as an oracle is built from the fork:
   1024² turbulence stays correlated at 1.000 to t = 2.
 - vic2d sets the mean velocity along each periodic axis to the freestream, with the mean taken
   over its own nodes: the duplicated first row/column, and wall nodes with their one-sided slip
-  velocity (`find_vels_2d`). vicflow reproduces it by default (`walls.vic2d_mean`,
-  `Simulation(vic2d_mean_flow=True)`); the effect is O(h).
+  velocity (`find_vels_2d`). vicflow reproduces it with `Simulation(vic2d_mean_flow=True)`
+  (`walls.vic2d_mean`); the effect is O(h) but depends on the grid origin, so the user chose
+  the plain behaviour (freestream added, translation invariant) as the default (2026-12-02).
+  Gravity defaults to `(0, -1)` (heavy sinks), also the user's choice; vic2d's is `(0, 1)`.
 - vic2d's stat.dat sums the kinetic energy in float32, sequentially: up to ~6e-4 relative error
   on smooth fields. vicflow's energy matches it to 1e-6 when summed the same way.
 - vic2d writes the density image (`-tprint`) in 8 bits, ignoring `-16`: ρ = −1 + 2p/254.

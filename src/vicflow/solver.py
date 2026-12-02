@@ -27,13 +27,14 @@ class Simulation:
 
     Walls are set on the grid (``Grid(..., x_boundary="wall")``); they are
     fixed and no-slip. A ``freestream`` component must be zero across walls.
-    Along a periodic axis, the mean velocity is set to the freestream. By
-    default it is the mean vic2d takes (``vic2d_mean_flow=True``), over its
-    nodes: a duplicated first node, and wall nodes counted with their slip
-    velocity. That differs from the plain mean by O(h): 0.4 % of the
-    freestream in a 256-cell channel, nothing for symmetric flows. With
-    False the freestream is simply added to the velocity from the vorticity
-    (which has zero mean on doubly periodic grids).
+    The freestream is added to the velocity induced by the vorticity, which
+    has zero mean on doubly periodic grids. vic2d instead sets the mean
+    velocity along each periodic axis to the freestream, with the mean taken
+    over its own nodes: a duplicated first node, and wall nodes counted with
+    their slip velocity. That differs by O(h) (0.4 % of the freestream in a
+    256-cell channel) and depends on where the grid's origin is, so a shifted
+    initial condition no longer gives a shifted flow. ``vic2d_mean_flow=True``
+    reproduces it, to compare with vic2d.
 
     ``time_order`` sets how the velocity is treated during the advection
     backtrace. ``1`` freezes it over the step, exactly like vic2d: first order
@@ -77,7 +78,7 @@ class Simulation:
         backend: BackendName = "numpy",
         device: str | None = None,
         dtype: np.dtype | type | None = None,
-        vic2d_mean_flow: bool = True,
+        vic2d_mean_flow: bool = False,
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")

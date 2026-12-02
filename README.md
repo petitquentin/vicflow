@@ -48,7 +48,9 @@ channel = Grid(512, 128, "periodic", "wall")  # 512 x 129 nodes
 ```
 
 A density field is carried by the flow and drives it through buoyancy
-(Boussinesq); with the default gravity, pointing down, heavy fluid sinks.
+(Boussinesq); with the default gravity, pointing down, heavy fluid sinks
+(vic2d's gravity points up: pass `gravity=(0, 1)` to replay a vic2d scene,
+and `vic2d_mean_flow=True` to match its mean-velocity convention).
 Rayleigh-Taylor instability, heavy fluid over light:
 
 ```python

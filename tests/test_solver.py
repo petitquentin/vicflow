@@ -77,3 +77,22 @@ def test_float32_state_stays_float32():
 def test_wrong_shape_is_rejected():
     with pytest.raises(ValueError, match="shape"):
         Simulation(Grid(16, 8), np.zeros((8, 16)), viscosity=0.0, dt=0.01)
+
+
+@pytest.mark.parametrize("vic2d_mean_flow", [False, True])
+def test_shifting_the_initial_condition_shifts_the_flow(vic2d_mean_flow):
+    """By default the solver is translation invariant on periodic grids; vic2d's mean-flow
+    convention is not (it depends on the grid's first row and column)."""
+    grid = Grid.square(32)
+    w = smooth_random_vorticity(32)
+
+    def run(w0):
+        sim = Simulation(grid, w0, viscosity=1e-3, dt=0.01, vic2d_mean_flow=vic2d_mean_flow)
+        sim.run(10)
+        return sim.vorticity
+
+    diff = np.abs(np.roll(run(w), (5, 11), (0, 1)) - run(np.roll(w, (5, 11), (0, 1)))).max()
+    if vic2d_mean_flow:
+        assert diff > 1e-6
+    else:
+        assert diff < 1e-10
