@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 import png
 
+from vicflow.image import read_color
+
 DATA = Path(__file__).parent / "reference" / "data"
 
 # vic2d writes vorticity with "-vscale 100": omega = -100 + 200 * p / 65534
@@ -29,6 +31,12 @@ def read_field(path: Path, vmin: float, vrange: float, periodic: bool = True) ->
     img = np.vstack([np.asarray(r, dtype=np.float64) for r in rows]).reshape(height, width)
     field = vmin + vrange * np.flipud(img).T / top
     return field[:-1, :-1] if periodic else field
+
+
+def read_color_field(path: Path, periodic: bool = True) -> np.ndarray:
+    """Decode a vic2d 16-bit RGB PNG (``-cf`` input, ``out_*.png``): ``(3, nx, ny)``, p / 65535."""
+    f = read_color(path)
+    return f[:, :-1, :-1] if periodic else f
 
 
 def read_stats(case: str) -> np.ndarray:

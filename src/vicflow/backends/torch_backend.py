@@ -296,8 +296,9 @@ class TorchBackend:
         m = mult / nsub
         f = field.clone()
         wx, wy = self.grid.walls
+        ax = f.dim() - 2  # the x axis: fields may be stacked, (k, nx, ny)
         for _ in range(nsub):
-            f += m * (second_difference(f, 0, wx) + second_difference(f, 1, wy))
+            f += m * (second_difference(f, ax, wx) + second_difference(f, ax + 1, wy))
         return f
 
     def _advect_pytorch(

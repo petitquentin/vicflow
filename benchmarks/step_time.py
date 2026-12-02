@@ -10,7 +10,8 @@ runs in float64 and is skipped for grids larger than --numpy-max; torch runs
 in float32. The table header tells which advection path each column used.
 Prints milliseconds per step, and million grid nodes updated per second.
 ``--density`` adds a density field (a second advected field, and buoyancy),
-``--limiter`` sets the M4' limiter.
+``--color`` adds three color channels (three more advected and diffused
+fields), ``--limiter`` sets the M4' limiter.
 """
 
 from __future__ import annotations
@@ -81,7 +82,12 @@ def synchronizer(device: str | None):
 
 
 def make_simulation(
-    config: str, n: int, time_order: int, density: bool = False, limiter: str = "none"
+    config: str,
+    n: int,
+    time_order: int,
+    density: bool = False,
+    color: bool = False,
+    limiter: str = "none",
 ) -> Simulation:
     backend, device, fused = parse(config)
     grid = Grid.square(n)
@@ -89,6 +95,10 @@ def make_simulation(
     if density:
         _, y = grid.coords()
         kwargs["density"] = np.tanh((y - 0.5) / (3 * grid.h))  # a sharp interface
+    if color:
+        x, y = grid.coords()
+        stripes = [np.sin(2 * np.pi * k * (x + 0.3 * y)) > 0 for k in (2, 3, 5)]
+        kwargs["color"] = np.stack(stripes).astype(float)  # sharp edges
     sim = Simulation(
         grid,
         smooth_random_vorticity(n),
@@ -140,9 +150,10 @@ def main() -> None:
     ap.add_argument("--numpy-max", type=int, default=1024)
     ap.add_argument("--time-order", type=int, default=1, choices=[1, 2])
     ap.add_argument("--density", action="store_true", help="add a density field")
+    ap.add_argument("--color", action="store_true", help="add three color channels")
     ap.add_argument("--limiter", default="none", choices=["none", "scalars", "all"])
     args = ap.parse_args()
-    options = {"density": args.density, "limiter": args.limiter}
+    options = {"density": args.density, "color": args.color, "limiter": args.limiter}
 
     available = available_devices()
     configs = []
@@ -154,7 +165,7 @@ def main() -> None:
             print(f"# skipping {c}: not available here", file=sys.stderr)
     print(
         f"# {platform.node()} {platform.machine()}, time_order={args.time_order}, "
-        f"density={args.density}, limiter={args.limiter}"
+        f"density={args.density}, color={args.color}, limiter={args.limiter}"
     )
     try:
         import torch

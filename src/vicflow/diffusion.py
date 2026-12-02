@@ -30,10 +30,11 @@ def diffuse(
 ) -> np.ndarray:
     """Explicit 5-point diffusion over one time step.
 
-    The step is split into as many equal sub-steps as needed to keep the
-    diffusion number below ``MAX_DIFFUSION_NUMBER`` (vic2d's
-    ``diffuse_scalar_2d``). ``walls`` tells which axes are walled (see
-    ``second_difference``). Returns a new array.
+    ``field`` has shape ``(nx, ny)``, or ``(k, nx, ny)`` for a stack of fields
+    diffused together (e.g. color channels). The step is split into as many
+    equal sub-steps as needed to keep the diffusion number below
+    ``MAX_DIFFUSION_NUMBER`` (vic2d's ``diffuse_scalar_2d``). ``walls`` tells
+    which axes are walled (see ``second_difference``). Returns a new array.
     """
     if nu <= 0:
         return field.copy()
@@ -41,6 +42,7 @@ def diffuse(
     nsub = 1 + int(mult / MAX_DIFFUSION_NUMBER)
     m = mult / nsub
     f = field.copy()
+    ax = f.ndim - 2  # the x axis
     for _ in range(nsub):
-        f += m * (second_difference(f, 0, walls[0]) + second_difference(f, 1, walls[1]))
+        f += m * (second_difference(f, ax, walls[0]) + second_difference(f, ax + 1, walls[1]))
     return f

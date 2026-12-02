@@ -24,8 +24,8 @@ class Simulation:
     0. with a density field: add the vorticity buoyancy creates over the step,
     1. set the vorticity on the walls from the current velocity (no-slip),
     2. diffuse the vorticity (explicit, sub-stepped): this is how the walls
-       feed vorticity into the fluid; diffuse the density,
-    3. advect both semi-Lagrangially through the current velocity,
+       feed vorticity into the fluid; diffuse the density and the color,
+    3. advect them all semi-Lagrangially through the current velocity,
     4. set the wall vorticity again (as vic2d does, from the same velocity),
     5. solve for the new velocity, zero on the walls.
 
@@ -58,11 +58,19 @@ class Simulation:
     number 1), where vic2d's ``-td`` defaults to 1e-3. Like vic2d's, the wall
     diffusion stencil does not conserve the density exactly.
 
+    A ``color`` field (optional), of shape ``(channels, nx, ny)``, is a stack
+    of passive scalars: carried by the flow and diffused with
+    ``color_diffusivity``, without acting on it. Three channels make an RGB
+    image (see ``vicflow.image`` to read and write PNGs), but any number
+    works, e.g. one channel per dye. Each channel is treated exactly like the
+    density, in the same advection pass. ``color_diffusivity`` defaults to
+    the viscosity, like ``diffusivity``; vic2d's ``-cd`` defaults to 1e-3.
+
     ``limiter`` clips the M4' interpolation of the advection to the range of
     the nearest 4 nodes (see ``vicflow.advect``), which removes the over- and
     undershoots M4' creates at sharp fronts. ``"scalars"`` limits the density
-    (sharp interfaces stay within their initial range, without grid-scale
-    ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
+    and the color (sharp interfaces stay within their initial range, without
+    grid-scale ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
     too, at the price of extra numerical dissipation. vic2d has no limiter:
     ``"none"`` is the default. With walls and a nonzero diffusivity, vic2d's
     wall diffusion stencil is not monotone either and can still push the
@@ -72,8 +80,8 @@ class Simulation:
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
     automatically unless ``device`` is given; float32 by default). The fields
-    ``vorticity``, ``u``, ``v`` and ``density`` are arrays of that backend; use
-    ``to_numpy`` to get NumPy copies.
+    ``vorticity``, ``u``, ``v``, ``density`` and ``color`` are arrays of that
+    backend; use ``to_numpy`` to get NumPy copies.
     """
 
     def __init__(
@@ -85,6 +93,8 @@ class Simulation:
         dt: float,
         density: np.ndarray | None = None,
         diffusivity: float | None = None,
+        color: np.ndarray | None = None,
+        color_diffusivity: float | None = None,
         buoyancy: float = 1.0,
         gravity: tuple[float, float] = (0.0, -1.0),
         freestream: tuple[float, float] = (0.0, 0.0),
@@ -104,6 +114,15 @@ class Simulation:
             diffusivity is not None or buoyancy != 1.0 or tuple(gravity) != (0.0, -1.0)
         ):
             raise ValueError("diffusivity, buoyancy and gravity need a density field")
+        if color is not None and (
+            np.ndim(color) != 3 or np.shape(color)[1:] != grid.shape or len(color) == 0
+        ):
+            raise ValueError(
+                f"color has shape {np.shape(color)}, expected (channels, *{grid.shape}); "
+                "add a leading axis for a single channel: color[None]"
+            )
+        if color is None and color_diffusivity is not None:
+            raise ValueError("color_diffusivity needs a color field")
         if limiter not in LIMIT_FROM:
             raise ValueError(f"limiter must be one of {tuple(LIMIT_FROM)}, got {limiter!r}")
         if time_order not in (1, 2):
@@ -122,6 +141,10 @@ class Simulation:
         self.vorticity = self.backend.asarray(vorticity)
         self.density = None if density is None else self.backend.asarray(density)
         self.diffusivity = self.viscosity if diffusivity is None else float(diffusivity)
+        self.color = None if color is None else self.backend.asarray(color)
+        self.color_diffusivity = (
+            self.viscosity if color_diffusivity is None else float(color_diffusivity)
+        )
         self.buoyancy = float(buoyancy)
         self.gravity = (float(gravity[0]), float(gravity[1]))
         self.time = 0.0
@@ -144,7 +167,7 @@ class Simulation:
     def step(self) -> None:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
-        w, rho = self.vorticity, self.density
+        w, rho, color = self.vorticity, self.density, self.color
         if rho is not None:
             w = w + self.dt * b.baroclinic(rho, self.buoyancy, self.gravity)
         elif walled:
@@ -155,6 +178,9 @@ class Simulation:
         fields = [w]
         if rho is not None:
             fields.append(b.diffuse(rho, self.diffusivity, self.dt, h))
+        if color is not None:
+            first_color = len(fields)
+            fields.extend(b.diffuse(color, self.color_diffusivity, self.dt, h))
         u_prev, v_prev, limit_from = self._u_prev, self._v_prev, LIMIT_FROM[self.limiter]
         fields = b.advect(b.stack(fields), self.u, self.v, self.dt, h, u_prev, v_prev, limit_from)
         w = fields[0]
@@ -163,6 +189,8 @@ class Simulation:
         self.vorticity = w
         if rho is not None:
             self.density = fields[1]
+        if color is not None:
+            self.color = fields[first_color:]
         if self.time_order == 2:
             self._u_prev, self._v_prev = self.u, self.v
         self._update_velocity()
