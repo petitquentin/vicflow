@@ -1,0 +1,1 @@
+RESULT {"init_s": 4.308530569076538, "total_s": 140.6210422515869, "step_s_mean": 13.678148627281189, "step_s_first": 13.254932403564453, "max_speed": 0.00027287948995418623, "threads": 32, "fused_kernel": null, "rss_gib": 6.140392303466797}

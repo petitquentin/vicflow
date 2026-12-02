@@ -1,0 +1,56 @@
+{
+ "step": 10,
+ "vic2d_png_half_level": {
+  "vorticity": 4.577776421399579e-05,
+  "density": 0.003937007874015748,
+  "color": 7.629510948348211e-06
+ },
+ "vicflow_cpu-vic2d:vorticity": {
+  "max_abs": 0.060502022191021076,
+  "rms": 0.0008239033633833249,
+  "max_abs_ref": 2.533158360545671
+ },
+ "vicflow_cpu-vic2d:density": {
+  "max_abs": 0.004335504582547722,
+  "rms": 0.0020786168343305688,
+  "max_abs_ref": 1.0
+ },
+ "vicflow_cpu-vic2d:color": {
+  "max_abs": 0.0002602917365681634,
+  "rms": 2.4748892187149033e-06,
+  "max_abs_ref": 0.9772182803082322
+ },
+ "vicflow_gpu-vic2d:vorticity": {
+  "max_abs": 0.060461163207027546,
+  "rms": 0.000823858582955429,
+  "max_abs_ref": 2.533158360545671
+ },
+ "vicflow_gpu-vic2d:density": {
+  "max_abs": 0.004335519483708916,
+  "rms": 0.0020786164650017074,
+  "max_abs_ref": 1.0
+ },
+ "vicflow_gpu-vic2d:color": {
+  "max_abs": 0.00026053015514726496,
+  "rms": 2.4744385265197248e-06,
+  "max_abs_ref": 0.9772182803082322
+ },
+ "vicflow_gpu-vicflow_cpu:vorticity": {
+  "max_abs": 0.0002852058969438076,
+  "rms": 1.6297179014322988e-05,
+  "max_abs_ref": 2.5094573497772217
+ },
+ "vicflow_gpu-vicflow_cpu:density": {
+  "max_abs": 2.1457672119140625e-06,
+  "rms": 1.0766385877334308e-07,
+  "max_abs_ref": 1.00007164478302
+ },
+ "vicflow_gpu-vicflow_cpu:color": {
+  "max_abs": 1.6093254089355469e-06,
+  "rms": 9.596334597662183e-08,
+  "max_abs_ref": 0.9772120714187622
+ },
+ "vic2d:max_abs_vorticity": 2.533158360545671,
+ "vicflow_cpu:max_abs_vorticity": 2.5094573497772217,
+ "vicflow_gpu:max_abs_vorticity": 2.5093765258789062
+}

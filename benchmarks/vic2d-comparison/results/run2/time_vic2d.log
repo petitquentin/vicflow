@@ -1,0 +1,64 @@
+domain is 0 < x < 1
+          0 < y < 1
+work array needs 61655894
+  we currently allocate 62014151
+    running mud2sp
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  warning (mud2sp_): error after 10 cycles is 1.1688e-05, desired is 1e-05
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  warning (mud2sp_): error after 10 cycles is 1.19134e-05, desired is 1e-05
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  warning (mud2sp_): error after 10 cycles is 2.02047e-05, desired is 1e-05
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+  warning (mud2sp_): error after 10 cycles is 2.25493e-05, desired is 1e-05
+  now in moc_advect_2d
+  now in find_vels_2d
+    running mud2sp
+
+Done.
+	Command being timed: "~/vic2d-dev/build/vic2d -x 4096 -y 4096 -vd 1.e-8 -t -tf ../temp.png -td 1.e-8 -c -cf ../color.png -cd 1.e-8 -cn 50 -every 10 -step 10 -vprint -vscale 3 -tprint -16"
+	User time (seconds): 132347.77
+	System time (seconds): 11.65
+	Percent of CPU this job got: 2813%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:18:24
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1423828
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 405090
+	Voluntary context switches: 858422
+	Involuntary context switches: 9064117
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 73128
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

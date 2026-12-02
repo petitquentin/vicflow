@@ -1,0 +1,1 @@
+RESULT {"init_s": 4.251420259475708, "total_s": 4.781914949417114, "step_s_mean": 0.05244371294975281, "step_s_first": 0.05823111534118652, "max_speed": 0.00027288485387380547, "threads": 32, "fused_kernel": "triton", "rss_gib": 3.8128013610839844, "gpu_alloc_gib": 3.000735282897949, "gpu_reserved_gib": 4.02734375, "sms": 76}
