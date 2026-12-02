@@ -1,2 +1,69 @@
 # vicflow
-GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's vic2d.
+
+GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
+
+> **Status: early development.** What exists today is the NumPy reference
+> solver on doubly periodic domains, validated against vic2d. GPU backends,
+> walls, density, color and scene files come next.
+
+## Method
+
+The flow is described by its vorticity ω. Each time step:
+
+1. diffuses ω (explicit 5-point scheme),
+2. advects it semi-Lagrangially: every grid node traces its fluid back with
+   RK4 and interpolates ω there with the 4th-order M4′ kernel,
+3. recovers the velocity by solving ∇²ψ = −ω with FFTs, u = ∂ψ/∂y, v = −∂ψ/∂x.
+
+This is vic2d's scheme; its low numerical diffusion is what makes
+Reynolds numbers in the millions possible.
+
+## Example
+
+```python
+import numpy as np
+from vicflow import Grid, Simulation
+
+grid = Grid.square(256)
+x, y = grid.coords()
+vorticity = np.sin(2 * np.pi * x) * np.sin(2 * np.pi * y)
+
+sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01)
+sim.run(100)
+print(sim.time, sim.kinetic_energy())
+```
+
+## Development
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync                 # create the environment
+uv run pytest           # tests, including the comparison with vic2d
+uv run ruff check .     # lint
+uv run ruff format .    # format
+```
+
+Work happens on `dev`; `main` only receives stable, tagged versions.
+
+`docs/legacy-audit.md` is the audit of vic2d that motivated this project.
+`tests/reference/` holds the vic2d runs used as an oracle and the scripts
+that regenerate them.
+
+## Credits
+
+The numerical method comes from vic2d by Mark J. Stock. If you use vicflow,
+please also cite it:
+
+```bibtex
+@Misc{vic2d2004,
+  author =       {Mark J.~Stock},
+  title =        {vic2d:  A command-line two-dimensional fluid simulator using a novel semi-Lagrangian advection technique},
+  howpublished = {\url{https://github.com/markstock/vic2d}},
+  year =         {2004}
+}
+```
+
+## License
+
+GPL-3.0, like vic2d. See `LICENSE`.
