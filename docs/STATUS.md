@@ -9,6 +9,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 |---|---|
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
+| `petitquentin/vicflow` `release/0.1.0` | Preparing the first PyPI release: packaging metadata, dependency bounds, README, version from the package metadata. Audit and checklist in `docs/release-audit-0.1.0.md`. |
 | `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter`, `feat/color` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
@@ -52,7 +53,16 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-Nothing. Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
+**First PyPI release (0.1.0)**, branch `release/0.1.0`. The audit and the release checklist are in
+`docs/release-audit-0.1.0.md` (in French, 2026-12-02). Done: license `GPL-3.0-or-later` (vic2d
+is "v3 or later"), classifiers, keywords and URLs; `numpy>=2.0` (tested with 2.0.2) and
+`torch>=2.14` (oldest tested); README install section and absolute links (PyPI cannot resolve
+relative ones); `__version__` read from the package metadata. The wheel was tested in clean venvs
+with Python 3.11 and 3.13. Waiting on the user: making the repository public, and the API
+choices of §4 of that file (defaults of `time_order` and `limiter`, `Poisson` out of
+`__all__`, setters on `Simulation` fields). Then CI, a TestPyPI dry run, merge to `main`, tag.
+
+Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
 
 ## Color (step 3), merged into `dev` in `2aeaa1a`

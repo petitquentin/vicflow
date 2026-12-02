@@ -9,6 +9,17 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > kernel on GPUs (Triton, Metal). Obstacles, open boundaries and scene files
 > come next.
 
+## Installation
+
+```bash
+pip install vicflow            # NumPy backend (CPU)
+pip install "vicflow[torch]"   # adds the PyTorch backend: CUDA, Apple Silicon (MPS), CPU
+```
+
+vicflow needs Python 3.11 or later. With an NVIDIA driver older than 580
+(CUDA 12.x), install PyTorch from https://download.pytorch.org/whl/cu126
+before vicflow: the PyTorch wheels on PyPI need CUDA 13.
+
 ## Method
 
 The flow is described by its vorticity ω. Each time step:
@@ -99,8 +110,6 @@ On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
 the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
 with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon; AMD/ROCm
 should work through Triton but is untested).
-PyTorch wheels on PyPI target recent CUDA drivers; with an older NVIDIA driver
-(CUDA 12.x), install torch from https://download.pytorch.org/whl/cu126 first.
 
 ```python
 sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01, backend="torch")
@@ -122,9 +131,10 @@ uv run python benchmarks/step_time.py   # ms per step for every available backen
 
 Work happens on `dev`; `main` only receives stable, tagged versions.
 
-`docs/legacy-audit.md` is the audit of vic2d that motivated this project.
-`tests/reference/` holds the vic2d runs used as an oracle and the scripts
-that regenerate them. `validation/turbulence_vs_legacy.py` runs a larger
+[`docs/legacy-audit.md`](https://github.com/petitquentin/vicflow/blob/main/docs/legacy-audit.md) (in French) is the audit of
+vic2d that motivated this project. [`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)
+holds the vic2d runs used as an oracle and the scripts that regenerate them.
+[`validation/turbulence_vs_legacy.py`](https://github.com/petitquentin/vicflow/blob/main/validation/turbulence_vs_legacy.py) runs a larger
 case (decaying turbulence, 1024²) with both codes and draws them side by side.
 
 ## Credits
@@ -143,4 +153,4 @@ please also cite it:
 
 ## License
 
-GPL-3.0, like vic2d. See `LICENSE`.
+GPL-3.0-or-later, like vic2d. See [`LICENSE`](https://github.com/petitquentin/vicflow/blob/main/LICENSE).

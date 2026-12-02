@@ -3,21 +3,56 @@ name = "vicflow"
 version = "0.1.0"
 description = "GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
 readme = "README.md"
+license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [
     { name = "Quentin", email = "petitquentin41@gmail.com" }
 ]
 requires-python = ">=3.11"
+keywords = [
+    "fluid simulation",
+    "vortex-in-cell",
+    "generative art",
+    "cfd",
+    "gpu",
+    "pytorch",
+    "metal",
+    "triton",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: Artistic Software",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Environment :: GPU",
+    "Environment :: GPU :: NVIDIA CUDA",
+]
 dependencies = [
-    "numpy>=2.4.6",
+    # tested down to 2.0.2
+    "numpy>=2.0",
     "pypng>=0.20220715.0",
 ]
 
 [project.optional-dependencies]
-# low bound kept old enough for CUDA 12 drivers (torch 2.15 wheels need CUDA 13)
+# 2.14 is the oldest version tested (CUDA 12.6 wheels, for drivers older than 580;
+# PyPI's torch 2.15 wheels need CUDA 13)
 torch = [
-    "torch>=2.6",
+    "torch>=2.14",
 ]
+
+[project.urls]
+Homepage = "https://github.com/petitquentin/vicflow"
+Source = "https://github.com/petitquentin/vicflow"
+Issues = "https://github.com/petitquentin/vicflow/issues"
+Changelog = "https://github.com/petitquentin/vicflow/releases"
 
 [build-system]
 requires = ["uv_build>=0.12.0,<0.13.0"]
