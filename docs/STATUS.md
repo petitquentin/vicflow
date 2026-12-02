@@ -9,7 +9,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 |---|---|
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
-| `petitquentin/vicflow` `feat/torch-backend` | Merged into `dev` (`45beb1d`); can be deleted. |
+| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -40,15 +40,14 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-- Branch `feat/walls` (step 1 below): no-slip walls on any axis, in NumPy, PyTorch and both
-  kernels. Matches vic2d's `ellipse` case (energy to 2e-5 over 200 steps, vorticity to the
-  16-bit precision of the images), and the dipole-wall collision of Clercx & Bruneau (2006)
-  (`validation/dipole_wall.py`: enstrophy maxima within ~1 % at Re ≤ 1250). Reviewed, findings
-  fixed. Left: the user's go to merge `--no-ff` into `dev` and push. Then density, then color.
+Nothing. Next session: step 2 below (density) on a new branch `feat/density` from `dev`.
 
 ## Next steps, in order
 
-1. **Walls**: done on `feat/walls`, see above. Not done: moving walls (lid-driven cavity, vic2d
+1. **Walls**: done, merged into `dev` (`96db5fa`, `6ad48ab`, `33ee8ab`). Matches vic2d's
+   `ellipse` case (energy to 2e-5 over 200 steps, vorticity to the 16-bit precision of the
+   images) and the dipole-wall collision of Clercx & Bruneau 2006 (`validation/dipole_wall.py`,
+   enstrophy maxima within ~1 % at Re ≤ 1250). Not done: moving walls (lid-driven cavity, vic2d
    `wallvel`), slip walls.
 2. **Density / temperature + baroclinic vorticity** (Boussinesq, vic2d `create_baroclinic_vorticity_2d`).
    Validate against `tests/reference/data/rti` (periodic x, walls y).
