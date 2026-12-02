@@ -9,8 +9,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 |---|---|
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
-| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter` | Merged into `dev`; can be deleted. |
-| `petitquentin/vicflow` `feat/color` | Color (step 3 below): in review, not merged yet. |
+| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter`, `feat/color` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -53,8 +52,12 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-**Color**, branch `feat/color` (`c0690ee`), not merged into `dev` yet: waiting for the review
-findings to be addressed and the user's go-ahead.
+Nothing. Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
+`<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
+
+## Color (step 3), merged into `dev` in `2aeaa1a`
+
+Commits `c0690ee` (feature), `150c8ec` (review fixes; the review found no correctness bug).
 - `Simulation(color=(channels, nx, ny), color_diffusivity=...)`: any number of passive channels
   (RGB usually), appended after vorticity and density in the same advection pass, so the fused
   kernels needed no change; `limiter="scalars"` covers them. `color_diffusivity` defaults to the
@@ -104,7 +107,7 @@ findings to be addressed and the user's go-ahead.
    `<gallery>/rti-4096x2048/` with its script. Not done:
    vic2d's variable diffusivity (`-tdf`), heat sources (`-qf`), radial gravity (`-rgrav`),
    strong stratification (`-dr`).
-3. **Color**: in progress on `feat/color` (see above).
+3. **Color**: done, merged into `dev` (`2aeaa1a`); see the section above.
 4. **Masks (obstacles), open boundaries, freestream inflow**. Open boundaries: free-space Poisson
    (Hockney–Eastwood) instead of vic2d's Biot–Savart treecode. Target: flow past a cylinder at Re = 140.
 5. **Particles** (vic2d `particles.c`).
