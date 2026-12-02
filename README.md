@@ -51,6 +51,9 @@ A density field is carried by the flow and drives it through buoyancy
 (Boussinesq); with the default gravity, pointing down, heavy fluid sinks
 (vic2d's gravity points up: pass `gravity=(0, 1)` to replay a vic2d scene,
 and `vic2d_mean_flow=True` to match its mean-velocity convention).
+At a sharp interface the M4′ interpolation overshoots and leaves grid-scale
+ripples; `limiter="scalars"` clips the advected density to its local range
+(vic2d has no limiter, so it is off by default).
 Rayleigh-Taylor instability, heavy fluid over light:
 
 ```python
@@ -65,6 +68,7 @@ sim = Simulation(
     density=density,
     diffusivity=1e-5,
     buoyancy=1.0,
+    limiter="scalars",
 )
 ```
 

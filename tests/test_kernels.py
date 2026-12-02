@@ -88,13 +88,14 @@ GRIDS = [
 
 @pytest.mark.parametrize("grid", GRIDS, ids=str)
 @pytest.mark.parametrize("time_order", [1, 2])
-def test_fused_advection_matches_pytorch(grid, time_order):
+@pytest.mark.parametrize("limit_from", [None, 0, 2])
+def test_fused_advection_matches_pytorch(grid, time_order, limit_from):
     backend = fused_backend(grid)
     fields = backend.asarray(np.random.default_rng(0).standard_normal((3, *grid.shape)))
     u, v, dt = random_flow(backend, grid, max_cells=6)
     prev = (0.8 * u + 0.1, 1.1 * v - 0.05) if time_order == 2 else (None, None)
 
-    out, ref = both_paths(backend, fields, u, v, dt, grid.h, *prev)
+    out, ref = both_paths(backend, fields, u, v, dt, grid.h, *prev, limit_from)
     # float32 rounding only: an indexing error would show up as an O(1) difference
     assert np.abs(out - ref).max() < 1e-4 * np.abs(ref).max()
 
@@ -175,8 +176,8 @@ def test_a_failing_or_wrong_kernel_falls_back_with_a_warning(monkeypatch):
     def broken(*args):
         raise RuntimeError("toolchain exploded")
 
-    def wrong(fields, vel_now, vel_mid, vel_end, s, walls):  # e.g. a wrong scalar ABI
-        return real(fields, vel_now, vel_mid, vel_end, -s, walls)
+    def wrong(fields, vel_now, vel_mid, vel_end, s, walls, limit_from):  # e.g. a wrong ABI
+        return real(fields, vel_now, vel_mid, vel_end, -s, walls, limit_from)
 
     for fake, reason in [(broken, "toolchain exploded"), (wrong, "relative error")]:
         monkeypatch.setattr(module, "advect", fake)

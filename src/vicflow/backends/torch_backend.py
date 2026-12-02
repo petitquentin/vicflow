@@ -87,13 +87,16 @@ def interpolate(
     ix: torch.Tensor | int = 0,
     iy: torch.Tensor | int = 0,
     walls: tuple[bool, bool] = (False, False),
+    limit_from: int | None = None,
 ) -> torch.Tensor:
     """M4' interpolation of fields ``(k, nx, ny)`` at ``(ix + dx, iy + dy)``.
 
     Positions are in grid-index units, split into integer node indices
     ``ix, iy`` and float offsets ``dx, dy`` so that small offsets from far
     nodes keep their precision. With the default ``ix = iy = 0``, ``dx, dy``
-    are absolute positions. ``walls`` tells which axes are walled.
+    are absolute positions. ``walls`` tells which axes are walled. Fields
+    ``limit_from`` onwards are clipped to the range of the 4 nodes of the
+    cell (see vicflow.advect).
     """
     k, nx, ny = fields.shape
     flat = fields.reshape(k, nx * ny)
@@ -110,6 +113,15 @@ def interpolate(
         row = node_index(x0 + a, nx, walls[0]) * ny
         for b in range(4):
             out += (wx[a] * wy[b]) * flat[:, row + cols[b]]
+
+    if limit_from is not None and limit_from < k:
+        lim = flat[limit_from:]
+        corners = [
+            lim[:, node_index(x0 + a, nx, walls[0]) * ny + cols[b]] for a in (1, 2) for b in (1, 2)
+        ]
+        lo = torch.minimum(torch.minimum(corners[0], corners[1]), torch.minimum(*corners[2:]))
+        hi = torch.maximum(torch.maximum(corners[0], corners[1]), torch.maximum(*corners[2:]))
+        out[limit_from:] = torch.clamp(out[limit_from:], lo, hi)
     return out
 
 
@@ -222,13 +234,14 @@ class TorchBackend:
         wx, wy = self.grid.walls
         nx, ny = 16 + wx, 32 + wy
         g = torch.Generator().manual_seed(0)
-        rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(7)]
-        fields, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]
-        args = (fields[None], (u, v), (u1, v1), (u2, v2), 1.5)  # up to ~2 cells
+        rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(8)]
+        f0, f1, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]
+        # two fields, the second one limited: both code paths of the kernel
+        args = (torch.stack([f0, f1]), (u, v), (u1, v1), (u2, v2), 1.5)  # up to ~2 cells
         walls = self.grid.walls  # the variant this backend will use
-        out = kernel(*args, walls)
+        out = kernel(*args, walls, 1)
         ix, iy = torch.meshgrid(torch.arange(nx), torch.arange(ny), indexing="ij")
-        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), walls)
+        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), walls, 1)
         return float((out - ref).abs().max() / ref.abs().max())
 
     def _on_device_float32(self, *tensors) -> bool:
@@ -295,11 +308,13 @@ class TorchBackend:
         ix: torch.Tensor | None = None,
         iy: torch.Tensor | None = None,
         walls: tuple[bool, bool] | None = None,
+        limit_from: int | None = None,
     ) -> torch.Tensor:
         """RK4 backtrace from every node, then M4' interpolation of the fields.
 
         Same arguments as the fused kernels: velocities at t, t + dt/2 and
-        t + dt, and ``s = dt / h``. Works with displacements from the nodes.
+        t + dt, ``s = dt / h``, and the first limited field. Works with
+        displacements from the nodes.
         """
         if ix is None or iy is None:
             ix, iy = self._ix, self._iy
@@ -312,9 +327,9 @@ class TorchBackend:
         k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy, walls)
         dx = -s * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6
         dy = -s * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
-        return interpolate(fields, dx, dy, ix, iy, walls)
+        return interpolate(fields, dx, dy, ix, iy, walls, limit_from)
 
-    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None):
+    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None):
         vel_now = (u, v)
         if u_prev is None or v_prev is None:
             vel_mid = vel_end = vel_now
@@ -323,5 +338,7 @@ class TorchBackend:
             vel_mid = (1.5 * u - 0.5 * u_prev, 1.5 * v - 0.5 * v_prev)
         if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
             s, walls = dt / h, self.grid.walls
-            return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, walls)
-        return self._advect_pytorch(fields, vel_now, vel_mid, vel_end, dt / h)
+            return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, walls, limit_from)
+        return self._advect_pytorch(
+            fields, vel_now, vel_mid, vel_end, dt / h, limit_from=limit_from
+        )

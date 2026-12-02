@@ -190,19 +190,22 @@ def density_run(grid, steps, **kwargs):
     return sim
 
 
+@pytest.mark.parametrize("limiter", ["none", "scalars", "all"])
 @pytest.mark.parametrize("grid", [Grid(40, 32), *WALLED_GRIDS], ids=str)
-def test_torch_cpu_float64_reproduces_numpy_with_density(grid):
-    ref = density_run(grid, 10, time_order=2)
-    sim = density_run(grid, 10, time_order=2, backend="torch", device="cpu", dtype=np.float64)
+def test_torch_cpu_float64_reproduces_numpy_with_density(grid, limiter):
+    kwargs = {"time_order": 2, "limiter": limiter}
+    ref = density_run(grid, 10, **kwargs)
+    sim = density_run(grid, 10, backend="torch", device="cpu", dtype=np.float64, **kwargs)
     np.testing.assert_allclose(sim.to_numpy(sim.density), ref.density, rtol=0, atol=1e-12)
     np.testing.assert_allclose(sim.to_numpy(sim.vorticity), ref.vorticity, rtol=0, atol=1e-10)
 
 
 @pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
+@pytest.mark.parametrize("limiter", ["none", "scalars", "all"])
 @pytest.mark.parametrize("grid", [Grid(40, 32), *WALLED_GRIDS], ids=str)
-def test_gpu_float32_matches_numpy_with_density(grid):
-    ref = density_run(grid, 20)
-    sim = density_run(grid, 20, backend="torch")
+def test_gpu_float32_matches_numpy_with_density(grid, limiter):
+    ref = density_run(grid, 20, limiter=limiter)
+    sim = density_run(grid, 20, backend="torch", limiter=limiter)
     rho = sim.to_numpy(sim.density)
     assert np.abs(rho - ref.density).max() < 1e-4 * np.abs(ref.density).max()
     w = sim.to_numpy(sim.vorticity)

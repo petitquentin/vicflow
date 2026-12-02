@@ -40,9 +40,15 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-Nothing. Next session: step 3 below (color) on a new branch `feat/color` from `dev`. The user
-may want the M4′ limiter (step 8) first: at sharp density interfaces M4′ overshoots (±1.8 for
-a ±1 field at 4096×2048, up to ±8 with grid striping at 512×256).
+**M4′ limiter**, branch `feat/m4-limiter` (from `dev`), not merged yet. `Simulation(limiter=
+"none" | "scalars" | "all")`: each interpolated value of the limited fields is clipped to the
+range of the 4 nodes of its cell (Bermejo & Staniforth 1992); `"scalars"` limits the density
+(and later colors) but not the vorticity. Implemented in NumPy (`advect.interpolate(...,
+limit_from)`), the PyTorch path and both kernels; the start-up kernel check covers it. Default
+`"none"` (vic2d has none). 512×256 Rayleigh-Taylor (ν = κ = 1e-6, t = 3): density range ±9.5
+and striping without, ±1.02 with (the rest comes from vic2d's non-monotone wall diffusion
+stencil; exactly ±1 with κ = 0). Cost at 4096² on the RTX: none measurable (18.6 ms/step).
+Next: review, merge, then step 3 (color) on `feat/color`.
 
 ## Next steps, in order
 
@@ -67,7 +73,8 @@ a ±1 field at 4096×2048, up to ±8 with grid striping at 512×256).
    diffusion (~4 ms) dominate; fuse the diffusion or make it spectral. With walls, the Poisson
    solve runs on the odd extension (twice the size per walled axis): a 4096² box takes 33 ms per
    step against 10.6 ms periodic. A real DST/DCT of size n, or a fused extension, would help.
-8. Optional: M4′ limiter (clip to the 16 neighbours' range) against blow-ups; Oklab color advection.
+8. Optional: Oklab color advection. A no-flux (Neumann) wall condition for scalars, which would
+   be monotone and conservative where vic2d's `-f2 + 6 f1 - 5 f0` stencil is neither.
 
 ## Findings to keep in mind
 

@@ -84,6 +84,7 @@ kernel void advect(device const float* fields [[buffer(0)]],
                    constant long& nfields [[buffer(11)]],
                    constant long& walls_x [[buffer(12)]],  // 1: walls on this axis, 0: periodic
                    constant long& walls_y [[buffer(13)]],
+                   constant long& limit_from [[buffer(14)]],  // first limited field
                    uint gid [[thread_position_in_grid]]) {
     bool wx = walls_x != 0;
     bool wy = walls_y != 0;
@@ -113,7 +114,17 @@ kernel void advect(device const float* fields [[buffer(0)]],
     st = stencil(ix, iy, dx, dy, nx, ny, wx, wy);
     for (long f = 0; f < nfields; ++f) {
         long base = f * long(n);  // k * n can exceed 2^31 with several fields
-        out[base + i] = gather(fields + base, st);
+        device const float* g = fields + base;
+        float val = gather(g, st);
+        if (f >= limit_from) {
+            // clip to the range of the 4 nodes of the cell
+            float a = g[st.row[1] + st.col[1]];
+            float b = g[st.row[1] + st.col[2]];
+            float c = g[st.row[2] + st.col[1]];
+            float d = g[st.row[2] + st.col[2]];
+            val = clamp(val, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+        }
+        out[base + i] = val;
     }
 }
 """
@@ -135,10 +146,13 @@ def advect(
     vel_end: tuple[torch.Tensor, torch.Tensor],
     s: float,
     walls: tuple[bool, bool] = (False, False),
+    limit_from: int | None = None,
 ) -> torch.Tensor:
     """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``.
 
     ``walls`` tells which axes are walled (mirror nodes), else periodic.
+    Fields ``limit_from`` onwards are clipped to the range of their cell's
+    nodes (see vicflow.advect).
     """
     k, nx, ny = fields.shape
     if nx * ny >= 2**31:
@@ -147,5 +161,6 @@ def advect(
     out = torch.empty_like(fields)
     vels = [t.contiguous() for t in (*vel_now, *vel_mid, *vel_end)]
     wx, wy = (int(bool(w)) for w in walls)
-    _lib().advect(fields, out, *vels, float(s), nx, ny, k, wx, wy, threads=nx * ny)
+    first = k if limit_from is None else min(int(limit_from), k)
+    _lib().advect(fields, out, *vels, float(s), nx, ny, k, wx, wy, first, threads=nx * ny)
     return out
