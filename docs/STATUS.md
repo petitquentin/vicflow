@@ -10,7 +10,6 @@ what was done (with commit hashes), what is in progress, what comes next.*
 | `petitquentin/vicflow` `main` | Stable, tagged versions; changes only through PRs from `dev`. |
 | `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
 | `petitquentin/vicflow` `release/0.1.0` | Preparing the first PyPI release: packaging metadata, dependency bounds, README, version from the package metadata. Merged into `dev` and `main`; can be deleted. |
-| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter`, `feat/color` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
