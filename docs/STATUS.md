@@ -76,7 +76,9 @@ Trusted publishers are declared on PyPI and TestPyPI (owner `petitquentin`, repo
 workflow `publish.yml`, environment `pypi` / `testpypi`). 2026-12-03: TestPyPI dry run published
 `0.1.0.dev1`; installed from TestPyPI in clean venvs, the tests pass on the M5 (332, Metal) and on
 the RTX machine (331 + 1 skip, Triton, with torch 2.14.1+cu126 kept). `CHANGELOG.md` written.
-Last step: tag `v0.1.0` on `main` and approve the `pypi` deployment.
+**Released 2026-12-03**: tag `v0.1.0` on `main` (`45e57ce`), published to PyPI by `publish.yml`
+(https://pypi.org/project/vicflow/, with provenance attestation); `pip install "vicflow[torch]"`
+checked in a clean venv on the M5.
 
 Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
