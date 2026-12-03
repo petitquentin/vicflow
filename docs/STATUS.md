@@ -76,31 +76,32 @@ the RTX machine (331 + 1 skip, Triton, with torch 2.14.1+cu126 kept). `CHANGELOG
 (https://pypi.org/project/vicflow/, with provenance attestation); `pip install "vicflow[torch]"`
 checked in a clean venv on the M5.
 
+10. **Adaptive time step**, merged into `dev` in `b32d9e0` (`a620725` feature, `814079b` review
+   fixes). `Simulation(courant=C)`: `dt`
+   becomes the largest step, each step is shortened so that `max|u| dt <= C h`, with the maximum
+   speed extrapolated linearly in time to the end of the step when it grows, and the step growing by
+   at most 1.4× per step (vic2d's limit). The extrapolations (speed, and velocity with
+   `time_order=2`) start from a reference: the start of the last step that was not shorter than a
+   quarter of the planned one, since over a tiny step the velocity change is round-off that the
+   ratio `dt / dt_prev` (up to 1e15) would amplify (review finding: 37 on max |ω| = 47.5 after
+   `run(10)` + `run_until(1.0)` with dt = 0.1). Beyond a ratio of 4 the backtrace freezes the
+   velocity for that step. `run_until` skips a remainder below 1e-9 of a step and rejects a non-finite
+   time. `step(dt)` takes a step of a given size, `last_dt` records it,
+   `run_until(t)` lands exactly on `t` (the last step, or the last two equal ones, shortened; the
+   growth limit counts from the planned step). `time_order=2` now extrapolates with the actual ratio
+   `dt / dt_prev` (`advect.extrapolate`); fixed-step results are unchanged bit for bit (same formula
+   when the steps are equal). Not a replay of vic2d's `-constcn`, which averages the speed over a few
+   steps and uses `nx + 1` nodes in its Courant number. Tests: `tests/test_adaptive_dt.py` (24, each new rule checked by mutation,
+   including exact backtrace for a uniformly accelerating flow, and the energy drift of an inviscid
+   flow with steps alternating 0.02 / 0.005: +0.7 %, against +8 % if the extrapolation assumes equal
+   steps); 356 pass on the M5 (also from the built wheel in a clean venv), 104 + 1 skip on the RTX; GitHub CI green except macOS, which got no runner. Cost of reading the maximum
+   speed back at every step, M5 MPS: 512² 0.73 → 1.04 ms, 1024² 3.00 → 3.44 ms, 2048² 14.9 → 16.0 ms
+   per step. Not measured on the RTX (its GPU was busy with another job). README example (512 × 256
+   Rayleigh-Taylor, `courant=2`, 60 frames to t = 3 with `run_until`): 770 steps in 0.95 s on the M5.
+
 ## In progress
 
-**Adaptive time step**, branch `feat/adaptive-dt` (not merged yet). `Simulation(courant=C)`: `dt`
-becomes the largest step, each step is shortened so that `max|u| dt <= C h`, with the maximum
-speed extrapolated linearly in time to the end of the step when it grows, and the step growing by
-at most 1.4× per step (vic2d's limit). The extrapolations (speed, and velocity with
-`time_order=2`) start from a reference: the start of the last step that was not shorter than a
-quarter of the planned one, since over a tiny step the velocity change is round-off that the
-ratio `dt / dt_prev` (up to 1e15) would amplify (review finding: 37 on max |ω| = 47.5 after
-`run(10)` + `run_until(1.0)` with dt = 0.1). Beyond a ratio of 4 the backtrace freezes the
-velocity for that step. `run_until` skips a remainder below 1e-9 of a step and rejects a non-finite
-time. `step(dt)` takes a step of a given size, `last_dt` records it,
-`run_until(t)` lands exactly on `t` (the last step, or the last two equal ones, shortened; the
-growth limit counts from the planned step). `time_order=2` now extrapolates with the actual ratio
-`dt / dt_prev` (`advect.extrapolate`); fixed-step results are unchanged bit for bit (same formula
-when the steps are equal). Not a replay of vic2d's `-constcn`, which averages the speed over a few
-steps and uses `nx + 1` nodes in its Courant number. Tests: `tests/test_adaptive_dt.py` (24, each new rule checked by mutation,
-including exact backtrace for a uniformly accelerating flow, and the energy drift of an inviscid
-flow with steps alternating 0.02 / 0.005: +0.7 %, against +8 % if the extrapolation assumes equal
-steps); 348 pass on the M5, the new and torch tests pass on the RTX. Cost of reading the maximum
-speed back at every step, M5 MPS: 512² 0.73 → 1.04 ms, 1024² 3.00 → 3.44 ms, 2048² 14.9 → 16.0 ms
-per step. Not measured on the RTX (its GPU was busy with another job). README example (512 × 256
-Rayleigh-Taylor, `courant=2`, 60 frames to t = 3 with `run_until`): 770 steps in 0.95 s on the M5.
-
-Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
+Nothing. Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, then step 4 below.
 
 ## Color (step 3), merged into `dev` in `c040135`
@@ -181,6 +182,11 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
    be monotone and conservative where vic2d's `-f2 + 6 f1 - 5 f0` stencil is neither.
 
 ## Findings to keep in mind
+
+- GitHub's macOS arm64 runners were unavailable on 2026-12-03 ("not acquired by Runner ... capacity
+  constraints"): the macOS test job is cancelled after 15 min without running. And `ci-ok` stayed
+  green with that job cancelled, although its script is meant to fail on `cancelled`: to fix
+  before relying on it for PRs to `main`.
 
 - **`time_order=1` (vic2d's frozen velocity) blows up next to walls at large time steps.**
   `stripes.py` (Mark Stock's recipe, walls all round, ν = κ = 1e-7, dt = 4/1024 ≈ vic2d's
