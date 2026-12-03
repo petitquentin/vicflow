@@ -72,9 +72,11 @@ versions (numpy 2.0.2, torch 2.14) and without torch; `uv lock --check`, build, 
 `ci-ok` sums it up for the ruleset. Publishing (`publish.yml`, Trusted Publishing): a `v*` tag
 runs CI then publishes to PyPI through the `pypi` environment (manual approval by the user,
 `v*` tags only); a manual run publishes `<version>.dev<run>` to TestPyPI (`testpypi` environment).
-Waiting on the user: PyPI and TestPyPI accounts with 2FA and a pending publisher on each (owner
-`petitquentin`, repo `vicflow`, workflow `publish.yml`, environment `pypi` / `testpypi`). Then the
-TestPyPI dry run, merge into `dev`, PR `dev` → `main`, `CHANGELOG.md`, tag `v0.1.0`.
+Trusted publishers are declared on PyPI and TestPyPI (owner `petitquentin`, repo `vicflow`,
+workflow `publish.yml`, environment `pypi` / `testpypi`). 2026-12-03: TestPyPI dry run published
+`0.1.0.dev1`; installed from TestPyPI in clean venvs, the tests pass on the M5 (332, Metal) and on
+the RTX machine (331 + 1 skip, Triton, with torch 2.14.1+cu126 kept). `CHANGELOG.md` written.
+Last step: tag `v0.1.0` on `main` and approve the `pypi` deployment.
 
 Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.

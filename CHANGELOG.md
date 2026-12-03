@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to vicflow are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, minor versions may
+change the API or the default results.
+
+## [0.1.0] - 2026-12-03
+
+First release.
+
+### Solver
+
+- 2D vortex-in-cell scheme of Mark J. Stock's vic2d: explicit diffusion,
+  semi-Lagrangian advection (RK4 backtrace, 4th-order M4′ interpolation), FFT
+  Poisson solve, either vic2d's second-order finite differences (`poisson="fd2"`,
+  default) or spectral (`"spectral"`).
+- Each axis periodic or bounded by no-slip walls; wall vorticity created from
+  the slip velocity at every step. Uniform freestream along periodic axes.
+- Density with Boussinesq buoyancy (`density`, `diffusivity`, `buoyancy`,
+  `gravity`).
+- Any number of passive color channels (`color`, `color_diffusivity`),
+  advected in the same pass as the vorticity and density.
+- `time_order=2` (default): velocity extrapolated in time during the
+  backtrace, which keeps the kinetic energy from drifting at large time steps
+  and stays stable next to walls. `time_order=1` is vic2d's frozen velocity.
+- `limiter="scalars"` (default): M4′ interpolation of density and color
+  clipped to the range of the surrounding nodes, so they cannot overshoot.
+  `"all"` also limits the vorticity, `"none"` matches vic2d.
+
+### Backends
+
+- NumPy (default, float64): reference implementation, CPU only.
+- PyTorch (`backend="torch"`, float32 by default) on CUDA, Apple Silicon (MPS)
+  and CPU, installed with `pip install "vicflow[torch]"`. On GPUs, the
+  advection runs as one fused kernel (Triton on CUDA, Metal on Apple Silicon),
+  checked against plain PyTorch at start-up. ROCm is untested.
+
+### API
+
+- Public API: `Grid`, `Simulation` and `vicflow.image`. Other modules are
+  internal.
+- `Simulation.vorticity`, `density` and `color` can be replaced between steps;
+  assigning the vorticity recomputes the velocity. `u` and `v` are read-only.
+- `vicflow.image`: read and write 8/16-bit PNG images (gray, gray + alpha, RGB,
+  RGBA), with y pointing up like the fields.
+- Fields have shape `(nx, ny)`, indexed `[ix, iy]` with y up, like vic2d.
+
+### Validation
+
+- Compared in the tests with reference runs of vic2d (shear layer, elliptical
+  vortex, Rayleigh-Taylor with and without color, channels between walls).
+  The README shows how to replay a vic2d run with its conventions.
+
+[0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0
