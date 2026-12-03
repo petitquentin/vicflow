@@ -139,8 +139,9 @@ scripts render them.
 wavy `interface`s and `layers`, `vortex`, `dipole`, `shear_layer`, random
 `turbulence` and smooth `noise`, and `density_from_luminance`. They return
 NumPy arrays to combine freely. Lengths are in domain units and random
-patterns depend on the seed only, so the same scene at 256 cells is a quick
-preview of its run at 4096.
+patterns depend on the seed only, so a scene starts the same at 256 cells as
+at 4096: the coarse run is a quick preview of the fine one while the flow is
+young, before turbulence makes them drift apart.
 
 `vicflow.palettes` has the color lists they paint with: built-in palettes
 (`palettes.names()`), your own (`["#15161d", "#23356b", ...]` or RGB

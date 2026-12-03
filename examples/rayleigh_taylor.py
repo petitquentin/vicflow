@@ -2,7 +2,7 @@
 
     python examples/rayleigh_taylor.py --n 1024 --palette dusk --seed 1 --out frames/
 
-Writes 16-bit PNG frames. Try a small --n first: the same seed gives the same
+Writes 16-bit PNG frames. Try a small --n first: the same seed starts the same
 scene at every resolution.
 """
 

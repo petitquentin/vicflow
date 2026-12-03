@@ -14,10 +14,8 @@ color field. Combine them with ordinary array arithmetic, then pass them to
 Lengths are in domain units (the longer side of the domain is 1), not in
 cells, and random patterns depend on ``seed`` only, not on the resolution:
 the same call on a 512 and a 4096 grid gives the same pattern, sampled more
-finely. Explore at low resolution, then render the same scene at a higher
-one. (A turbulent flow is chaotic, so the two runs keep the same large-scale
-composition, not the same details.) ``seed=None`` draws a new pattern each
-time.
+finely. A ``seed`` is an int, a NumPy ``SeedSequence`` or ``None``, which
+draws a new pattern each time.
 
 Colors go from the bottom (or left) of the domain, palette position 0, to the
 top (or right), position 1. Densities follow ``Simulation``'s default gravity,
@@ -41,18 +39,31 @@ PaletteLike = str | Palette | Sequence[Color]
 _BLOCK = 1 << 22
 
 
+def _seed_sequence(seed) -> np.random.SeedSequence:
+    if isinstance(seed, np.random.SeedSequence):
+        return seed
+    try:
+        return np.random.SeedSequence(seed)
+    except TypeError:
+        raise TypeError(
+            f"seed must be an int, None or a numpy SeedSequence, got {type(seed).__name__}"
+        ) from None
+
+
 def _rng(seed) -> np.random.Generator:
-    return np.random.default_rng(seed)
+    return np.random.default_rng(_seed_sequence(seed))
 
 
-def _children(seed, count: int) -> list[np.random.SeedSequence]:
-    """``count`` independent seeds derived from ``seed`` (an int, None or a
-    SeedSequence), without changing a SeedSequence passed in."""
-    ss = seed if isinstance(seed, np.random.SeedSequence) else np.random.SeedSequence(seed)
-    return [
-        np.random.SeedSequence(ss.entropy, spawn_key=(*ss.spawn_key, i), pool_size=ss.pool_size)
-        for i in range(count)
-    ]
+# what a seed derived from another one is for: two uses of one seed never share a stream
+_ROWS, _LAYERS, _RECIPES = 1, 2, 3
+
+
+def _child(seed, *key: int) -> np.random.SeedSequence:
+    """A seed derived from ``seed`` and ``key``, without changing a SeedSequence passed in."""
+    ss = _seed_sequence(seed)
+    return np.random.SeedSequence(
+        ss.entropy, spawn_key=(*ss.spawn_key, *key), pool_size=ss.pool_size
+    )
 
 
 def _lengths(grid: Grid) -> tuple[float, float]:
@@ -66,72 +77,78 @@ def _axis(axis: int) -> int:
     return axis
 
 
+def _periods(grid: Grid) -> list[tuple[float, int]]:
+    """Per axis, the period of the Fourier modes and its number of samples: the
+    domain on a periodic axis, the domain and its mirror image (twice the
+    length) on a walled one, so that a pattern does not have to wrap across
+    the walls."""
+    return [
+        (n * grid.h * (2 if wall else 1), n * (2 if wall else 1))
+        for n, wall in zip((grid.nx, grid.ny), grid.walls, strict=True)
+    ]
+
+
+def _lattice_sum(grid: Grid, f: Callable[[np.ndarray, np.ndarray], np.ndarray], kmax: float):
+    """The sum of ``f(k_x, k_y)`` over all the modes with ``|k_x|, |k_y| <= kmax``."""
+    (px, _), (py, _) = _periods(grid)
+    mx, my = (int(np.ceil(kmax * p / (2 * np.pi))) for p in (px, py))
+    ky = 2 * np.pi * np.arange(-my, my + 1) / py
+    kx = 2 * np.pi * np.arange(-mx, mx + 1) / px
+    rows = max(1, _BLOCK // len(ky))
+    return sum(np.sum(f(kx[i : i + rows, None], ky[None, :])) for i in range(0, len(kx), rows))
+
+
+def _signed(count: int) -> np.ndarray:
+    """``0, 1, -1, 2, -2, ...``: the first ``count`` integers by increasing size."""
+    j = np.arange(count)
+    return np.where(j % 2 == 1, (j + 1) // 2, -(j // 2))
+
+
 def _random_field(
     grid: Grid,
     amplitude: Callable[[np.ndarray, np.ndarray], np.ndarray],
     kmax: float,
     seed,
-    weight: Callable[[np.ndarray, np.ndarray], np.ndarray] = lambda kx, ky: 1.0,
 ) -> np.ndarray:
     """A random sum of Fourier modes, the same at every resolution.
 
-    The modes are those of a periodic box: the domain on a periodic axis, the
-    domain and its mirror image (twice the length) on a walled one, so that
-    the pattern does not have to wrap across the walls. Each mode ``k`` (an
+    The modes are those of the box of :func:`_periods`. Each mode ``k`` (an
     angular wavenumber) with ``|k_x|, |k_y| <= kmax`` gets the coefficient
-    ``amplitude(k_x, k_y) * (a + i b)``, ``a`` and ``b`` standard normal, drawn
-    from a generator of its own row of modes (fixed ``k_x``), so that they do
-    not depend on the grid. The modes a grid cannot hold (beyond its Nyquist
-    wavenumber) are dropped, and their coefficients never drawn.
+    ``amplitude(k_x, k_y) * (a + i b)``, ``a`` and ``b`` standard normal. A
+    row of modes (one ``k_x``) draws them from its own generator, seeded by
+    ``seed`` and ``k_x``, in the order ``k_y = 0, 1, -1, 2, -2, ...``: a grid
+    that holds more modes extends the rows of a coarser one, and the
+    coefficients do not depend on the grid. The modes a grid cannot hold
+    (beyond its Nyquist wavenumber) are dropped, and never drawn.
 
-    Returns the real part of the sum on the grid's nodes, divided by the
-    square root of the sum of ``weight * amplitude**2`` over all the modes,
-    dropped ones included.
+    Returns the real part of the sum on the grid's nodes, not normalized.
     """
-    periods = [
-        n * grid.h * (2 if wall else 1)
-        for n, wall in zip((grid.nx, grid.ny), grid.walls, strict=True)
-    ]
-    samples = [
-        n * (2 if wall else 1) for n, wall in zip((grid.nx, grid.ny), grid.walls, strict=True)
-    ]
-    m_max = [int(np.ceil(kmax * p / (2 * np.pi))) for p in periods]
-    mx = np.arange(-m_max[0], m_max[0] + 1)
-    my = np.arange(-m_max[1], m_max[1] + 1)
-    kx = 2 * np.pi * mx / periods[0]
-    ky = 2 * np.pi * my / periods[1]
-
-    total = 0.0
-    rows = max(1, _BLOCK // len(my))
-    for i in range(0, len(mx), rows):
-        a = amplitude(kx[i : i + rows, None], ky[None, :])
-        total += np.sum(weight(kx[i : i + rows, None], ky[None, :]) * a**2)
-
-    # coefficients of the modes the grid can hold
-    keep_x = np.flatnonzero(np.abs(mx) <= (samples[0] - 1) // 2)
-    keep_y = np.abs(my) <= (samples[1] - 1) // 2
-    row_seeds = _children(seed, len(mx))
-    coef = np.empty((len(keep_x), np.count_nonzero(keep_y)), dtype=np.complex128)
-    for r, i in enumerate(keep_x):
-        re, im = np.random.default_rng(row_seeds[i]).standard_normal((2, len(my)))
-        coef[r] = (amplitude(kx[i], ky) * (re + 1j * im))[keep_y]
-
-    # sum along y, then along x, by blocks
-    mx = mx[keep_x]
+    (px, sx), (py, sy) = _periods(grid)
+    keep_x, keep_y = (
+        min(int(np.ceil(kmax * p / (2 * np.pi))), (s - 1) // 2) for p, s in ((px, sx), (py, sy))
+    )
+    my = _signed(2 * keep_y + 1)
+    ky = 2 * np.pi * my / py
+    mx = np.arange(-keep_x, keep_x + 1)
     nodes_x, nodes_y = grid.shape
-    along_y = np.empty((len(coef), nodes_y), dtype=np.complex128)
-    rows = max(1, _BLOCK // samples[1])
-    for i in range(0, len(coef), rows):
-        block = np.zeros((len(coef[i : i + rows]), samples[1]), dtype=np.complex128)
-        block[:, my[keep_y] % samples[1]] = coef[i : i + rows]
-        along_y[i : i + rows] = np.fft.ifft(block, axis=1)[:, :nodes_y] * samples[1]
+
+    # sum along y, row of modes by row of modes, then along x, by blocks
+    along_y = np.empty((len(mx), nodes_y), dtype=np.complex128)
+    rows = max(1, _BLOCK // sy)
+    for i in range(0, len(mx), rows):
+        block = np.zeros((len(mx[i : i + rows]), sy), dtype=np.complex128)
+        for r, m in enumerate(mx[i : i + rows]):
+            key = 2 * m if m >= 0 else -2 * m - 1
+            z = _rng(_child(seed, _ROWS, key)).standard_normal(2 * len(my))
+            block[r, my % sy] = amplitude(2 * np.pi * m / px, ky) * (z[0::2] + 1j * z[1::2])
+        along_y[i : i + rows] = np.fft.ifft(block, axis=1)[:, :nodes_y] * sy
     field = np.empty(grid.shape)
-    cols = max(1, _BLOCK // samples[0])
+    cols = max(1, _BLOCK // sx)
     for j in range(0, nodes_y, cols):
-        block = np.zeros((samples[0], len(along_y[0, j : j + cols])), dtype=np.complex128)
-        block[mx % samples[0]] = along_y[:, j : j + cols]
-        field[:, j : j + cols] = (np.fft.ifft(block, axis=0)[:nodes_x] * samples[0]).real
-    return field / np.sqrt(total)
+        block = np.zeros((sx, len(along_y[0, j : j + cols])), dtype=np.complex128)
+        block[mx % sx] = along_y[:, j : j + cols]
+        field[:, j : j + cols] = (np.fft.ifft(block, axis=0)[:nodes_x] * sx).real
+    return field
 
 
 def noise(grid: Grid, scale: float, seed=None) -> np.ndarray:
@@ -142,18 +159,29 @@ def noise(grid: Grid, scale: float, seed=None) -> np.ndarray:
     ``1 + 0.1 * noise(...)`` to give it a grain the flow stretches into
     filaments, or add a small amount to a density to seed its instabilities.
 
-    The time grows like ``(1 / scale)**2``: about a second for a scale of
-    1/1000, on any grid.
+    Only the modes the grid can hold are computed: the time and memory grow
+    with the grid, up to ``(1 / scale)**2``. A scale of a few cells on an
+    8192² grid needs a few gigabytes.
     """
     if not scale > 0:
         raise ValueError(f"scale must be positive, got {scale!r}")
+    c = scale / (2 * np.pi)
 
     def amplitude(kx, ky):
         nonzero = (kx != 0) | (ky != 0)  # no constant mode
-        return np.exp(-((np.hypot(kx, ky) * scale / (2 * np.pi)) ** 2)) * nonzero
+        return np.exp(-((np.hypot(kx, ky) * c) ** 2)) * nonzero
 
-    # negligible (< 1e-4) beyond k scale / 2 pi = 3.04
-    return _random_field(grid, amplitude, 3.04 * 2 * np.pi / scale, seed)
+    kmax = 3.04 / c  # the amplitude is below 1e-4 beyond
+
+    def axis_sum(period):  # sum of exp(-2 (k c)^2) over the modes of one axis
+        m = int(np.ceil(kmax * period / (2 * np.pi)))
+        k = 2 * np.pi * np.arange(-m, m + 1) / period
+        return np.sum(np.exp(-2 * (k * c) ** 2))
+
+    # amplitude^2 summed over all the modes but the constant one: a product of 1D sums
+    (px, _), (py, _) = _periods(grid)
+    total = axis_sum(px) * axis_sum(py) - 1
+    return _random_field(grid, amplitude, kmax, seed) / np.sqrt(total)
 
 
 def turbulence(grid: Grid, wavenumber: float = 6.0, speed: float = 0.3, seed=None) -> np.ndarray:
@@ -174,12 +202,13 @@ def turbulence(grid: Grid, wavenumber: float = 6.0, speed: float = 0.3, seed=Non
         q = np.hypot(kx, ky) / k0
         return q**2 * np.exp(-(q**2))
 
-    def inverse_k2(kx, ky):  # the squared speed of a mode, per squared vorticity
+    def speed2(kx, ky):  # squared speed of each mode: amplitude^2 / k^2
         k2 = kx**2 + ky**2
-        return np.divide(1.0, k2, out=np.zeros_like(k2), where=k2 > 0)
+        return np.divide(amplitude(kx, ky) ** 2, k2, out=np.zeros_like(k2), where=k2 > 0)
 
-    # normalized so that the mean squared speed, the sum of amplitude^2 / k^2, is 1
-    return speed * _random_field(grid, amplitude, 4.5 * k0, seed, inverse_k2)
+    kmax = 4.5 * k0
+    rms_speed = np.sqrt(_lattice_sum(grid, speed2, kmax))
+    return _random_field(grid, amplitude, kmax, seed) * (speed / rms_speed)
 
 
 def interface(
@@ -247,7 +276,7 @@ def layers(
     if edges.shape != (count - 1,):
         raise ValueError(f"{count} layers need {count - 1} edges, got {len(edges)}")
     coord = grid.coords()[axis]
-    seeds = _children(seed, count - 1)
+    seeds = [_child(seed, _LAYERS, i) for i in range(count - 1)]
     index = np.zeros(grid.shape, dtype=np.int64)
     for e, s in zip(edges, seeds, strict=True):
         line = interface(grid, e, wavy, modes=modes, axis=axis, seed=s)
@@ -401,9 +430,10 @@ def shear_layer(
     modes: tuple[int, int] = (3, 24),
     seed=None,
 ) -> np.ndarray:
-    """A horizontal shear layer: the vorticity of ``u = speed * tanh((y - h(x)) / thickness)``.
+    """A horizontal shear layer, ``-speed / thickness * sech^2((y - h(x)) / thickness)``.
 
-    The fluid moves at ``-speed`` below and ``+speed`` above the layer;
+    The vorticity of ``u = speed * tanh((y - h) / thickness)`` for a flat
+    layer: the fluid moves at ``-speed`` below and ``+speed`` above it;
     ``h(x)`` is an :func:`interface` at ``height`` with ``wavy`` amplitude,
     whose perturbation rolls up into Kelvin-Helmholtz billows. A single
     layer has a net circulation: on a doubly periodic grid, add a second

@@ -61,24 +61,75 @@ def test_noise_scale_sets_the_feature_size():
 
 
 @pytest.mark.parametrize("boundary", ["periodic", "wall"])
-def test_turbulence_rms_speed_and_resolution(boundary):
+def test_turbulence_is_the_same_at_every_resolution(boundary):
     grid = Grid.square(128, boundary)
     w = scenes.turbulence(grid, 6.0, speed=0.3, seed=5)
     fine = scenes.turbulence(Grid.square(256, boundary), 6.0, speed=0.3, seed=5)
     assert np.allclose(w, coarse(fine), atol=1e-12 * np.abs(w).max())
-    if boundary == "periodic":
-        sim = Simulation(grid, w, viscosity=1e-4, dt=0.01)
-        speed = np.sqrt(np.mean(sim.u**2 + sim.v**2))
-        assert 0.2 < speed < 0.4  # 0.3 on average over seeds
+
+
+def test_turbulence_rms_speed():
+    grid = Grid.square(64)
+    mean_square = np.mean(
+        [
+            np.mean(sim.u**2 + sim.v**2)
+            for sim in (
+                Simulation(grid, scenes.turbulence(grid, 3.0, 0.3, seed=s), viscosity=1e-3, dt=0.01)
+                for s in range(40)
+            )
+        ]
+    )
+    assert np.sqrt(mean_square) == pytest.approx(0.3, rel=0.05)  # 0.303 measured
+
+
+def test_noise_variance():
+    grid = Grid.square(64, "wall")
+    assert np.mean([scenes.noise(grid, 0.05, seed=s).var() for s in range(40)]) == pytest.approx(
+        1.0, rel=0.05
+    )
 
 
 def test_turbulence_peaks_at_its_wavenumber():
     n = 256
-    w = scenes.turbulence(Grid.square(n), 10.0, seed=0)
-    p = np.abs(np.fft.fft2(w)) ** 2
     k = np.hypot(*np.meshgrid(np.fft.fftfreq(n, 1 / n), np.fft.fftfreq(n, 1 / n)))
-    shells = np.bincount(np.rint(k).astype(int).ravel(), p.ravel())
-    assert 8 <= np.argmax(shells) <= 13  # enstrophy peaks at k0 (times sqrt(2) for its shell)
+    shells = sum(
+        np.bincount(
+            np.rint(k).astype(int).ravel(),
+            (np.abs(np.fft.fft2(scenes.turbulence(Grid.square(n), 10.0, seed=s))) ** 2).ravel(),
+        )
+        for s in range(8)
+    )
+    # enstrophy per shell ~ q^5 exp(-2 q^2), q = k / k0: largest at q = sqrt(5/4)
+    assert 10 <= np.argmax(shells) <= 12
+
+
+def test_random_patterns_do_not_depend_on_float_rounding():
+    # 506 and 512 cells: h * n rounds differently, and a scale where the mode
+    # count is on the edge; the low Fourier modes must be the same
+    scale = 3.04 / 177
+    a = scenes.noise(Grid.square(506), scale, seed=0)
+    b = scenes.noise(Grid.square(512), scale, seed=0)
+    fa, fb = np.fft.fft2(a)[:6, :6] / 506**2, np.fft.fft2(b)[:6, :6] / 512**2
+    assert np.allclose(fa, fb, atol=1e-9 * np.abs(fb).max())
+    # 49 cells, where 49 * (1 / 49) != 1, nested in 98
+    c = scenes.noise(Grid.square(49, "wall"), 0.2, seed=1)
+    d = scenes.noise(Grid.square(98, "wall"), 0.2, seed=1)
+    assert np.allclose(c, coarse(d), atol=1e-12)
+
+
+def test_seeds():
+    grid = Grid.square(16)
+    for f in (
+        lambda s: scenes.noise(grid, 0.1, s),
+        lambda s: scenes.layers(grid, 3, wavy=0.1, seed=s),
+    ):
+        with pytest.raises(TypeError, match="SeedSequence"):
+            f(np.random.default_rng(0))
+        assert np.array_equal(f(np.int64(3)), f(3))
+    # seeds derived for different uses (rows of modes, layers) never share a stream
+    rows = scenes._child(1, scenes._ROWS, 0).generate_state(4)
+    layers = scenes._child(1, scenes._LAYERS, 0).generate_state(4)
+    assert not np.array_equal(rows, layers)
 
 
 @pytest.mark.parametrize("axis", [0, 1])

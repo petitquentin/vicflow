@@ -11,10 +11,14 @@ overridden::
     sim = Simulation(**{**scene, "viscosity": 1e-7}, backend="torch")
 
 ``n`` is the number of cells along the longer side. Lengths, times and the
-random patterns do not depend on it (see ``vicflow.scenes``): a run at 512 is
-a preview of the same scene at 4096. The time step is fixed in time units, so
-a finer grid moves more cells per step. The viscosity and diffusivities scale
-with the cell size, so a finer grid also shows finer detail.
+random patterns do not depend on it (see ``vicflow.scenes``), so the initial
+fields are the same at every resolution. A coarse run previews a fine one
+while the flow is young, then the two drift apart, as turbulent flows do:
+between 256 and 1024 cells, the colors stay correlated above 0.9 up to
+t = 1 for ``rayleigh_taylor``, 1.3 for ``turbulence`` and 6 for ``stripes``.
+The time step is fixed in time units, so a finer grid moves more cells per
+step. The viscosity and diffusivities scale with the cell size, so a finer
+grid also shows finer detail.
 
 ``DURATIONS`` gives the time each recipe was tested to:
 ``sim.run(round(recipes.DURATIONS["stripes"] / sim.dt))``.
@@ -33,7 +37,7 @@ from .scenes import PaletteLike
 
 
 def _seeds(seed, count: int) -> list[np.random.SeedSequence]:
-    return scenes._children(seed, count)
+    return [scenes._child(seed, scenes._RECIPES, i) for i in range(count)]
 
 
 def stripes(
@@ -50,7 +54,7 @@ def stripes(
     The density follows the brightness of each stripe (bright is light), so
     some layers are stable and some overturn, and plumes rise and sink
     through the stack. Mark J. Stock's recipe for his run19 and run27 vic2d
-    images. Walls all round. Tested from 1024² to 8192² to t = 6.
+    images. Walls all round. Tested at 256², 1024² and 2048² to t = 6.
     """
     grid = Grid.square(n, "wall")
     s_color, s_noise = _seeds(seed, 2)
@@ -84,7 +88,9 @@ def rayleigh_taylor(
     The interface sits halfway up, with a random perturbation of ``wavy``
     rms amplitude and a ``tanh`` profile ``thickness`` thick; the bands (one
     per palette color) are passive. Periodic in x, walls at the bottom and
-    top; ``aspect`` is width over height. Tested at 1024 x 512 to t = 3.
+    top; ``aspect`` is width over height, rounded to whole cells: for the same
+    channel at every resolution, make ``n / aspect`` a whole number. Tested
+    256, 1024 and 2048 cells wide to t = 3.
     """
     if not aspect >= 1:
         raise ValueError(f"aspect must be at least 1 (width over height), got {aspect!r}")
@@ -118,8 +124,8 @@ def turbulence(
 
     Random eddies about ``1 / wavenumber`` across, with an rms speed of
     ``speed``, merge into ever larger vortices and wind the ``bands`` colors
-    sampled along the palette into spirals. Doubly periodic. Tested at 1024²
-    to t = 4.
+    sampled along the palette into spirals. Doubly periodic. Tested at 256²,
+    1024² and 2048² to t = 4.
     """
     grid = Grid.square(n)
     (s_flow,) = _seeds(seed, 1)
