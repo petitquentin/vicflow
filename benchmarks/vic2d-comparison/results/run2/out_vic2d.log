@@ -1,0 +1,37 @@
+Using dt=0.012207, or courant number=50
+Array 0 has diffusivity 1e-08
+Array 3 has diffusivity 1e-08
+Array 6 has diffusivity 1e-08
+Array 7 has diffusivity 1e-08
+Array 8 has diffusivity 1e-08
+ ny (4097) is 1 + 2 * 2^11
+ nx (4097) is 1 + 2 * 2^11
+Running initialization mud2sp
+    mud2sp solved in 0 cycles
+  output range 0 0
+  output range -0.737114 1.00003
+  output range 0.102449 0.977203
+    mud2sp solved in 0 cycles
+# step, sim time, KE, vort max, vel max, CN, cpu step time, cpu total time
+0 0 7.29673e-12 0.191536 1.74391e-05 0.000872381 451.342 451.342
+    mud2sp solved in 0 cycles
+1 0.012207 2.89614e-11 0.380115 3.47971e-05 0.00174071 242.064 693.405
+    mud2sp solved in 0 cycles
+2 0.0244141 6.42452e-11 0.56577 5.20735e-05 0.00260495 543.453 1236.86
+    mud2sp solved in 0 cycles
+3 0.0366211 1.13983e-10 0.748543 6.92697e-05 0.00346518 532.632 1769.49
+    mud2sp solved in 0 cycles
+4 0.0488281 1.75535e-10 0.928465 8.63834e-05 0.00432128 564.762 2334.25
+    mud2sp solved in 0 cycles
+5 0.0610352 2.51364e-10 1.10565 0.000103419 0.00517345 443.187 2777.44
+    mud2sp solved in 0 cycles
+6 0.0732422 3.38853e-10 1.28005 0.000124452 0.00622563 456.303 3233.74
+    mud2sp solved in 0 cycles
+7 0.0854492 4.42756e-10 1.53425 0.000161836 0.00809574 572.14 3805.88
+    mud2sp solved in 0 cycles
+8 0.0976562 5.53414e-10 1.97309 0.000210072 0.0105087 454.616 4260.5
+    mud2sp solved in 0 cycles
+9 0.109863 6.81145e-10 2.53319 0.000272505 0.0136319 393.319 4653.82
+  output range -2.49572 2.53319
+  output range -0.73675 1.00007
+  output range 0.102448 0.977213

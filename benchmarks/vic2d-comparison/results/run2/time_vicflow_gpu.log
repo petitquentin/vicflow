@@ -1,0 +1,23 @@
+	Command being timed: "~/git/vicflow/.venv-cu126/bin/python -u bench_vicflow.py 4096 cuda 10 32 ~/vicflow-runs/bench4096/final_gpu.npz"
+	User time (seconds): 10.65
+	System time (seconds): 1.94
+	Percent of CPU this job got: 237%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:05.29
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3998012
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 577031
+	Voluntary context switches: 436
+	Involuntary context switches: 512
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 655696
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

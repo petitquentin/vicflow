@@ -1,0 +1,6 @@
+vic2d reference run
+date:    2026-12-02T14:12:53Z
+vic2d:   git@github.com:petitquentin/vic2d.git @ 1b4dcec0579e09640fda1886df567ef293812a80
+host:    Darwin arm64
+threads: 1
+rticolor and inputs/rti_color.png added on 2026-12-02T15:43:10Z, same binary; the other cases were rerun then and gave identical images and stat.dat (except the cpu time columns)
