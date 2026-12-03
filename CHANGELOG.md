@@ -7,6 +7,11 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.2.0] - not released yet
+
+Adaptive time step and experimental presets (palettes, scene building
+blocks, recipes). Results with a fixed time step are unchanged.
+
 ### Added
 
 - Adaptive time step: `Simulation(courant=...)` shortens each step so that
@@ -89,5 +94,6 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0

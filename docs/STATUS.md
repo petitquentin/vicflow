@@ -101,10 +101,20 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
-`courant`, recipes with a Courant-based step, then step 4 below. The presets were merged
-without running the suite on the RTX (busy on 2026-12-03, merged at the user's request): run
-it there when the GPU is free.
+**Release 0.2.0** (adaptive time step + presets, without `colorize`), branch `release/0.2.0`:
+version bumped, CHANGELOG entries moved under `[0.2.0] - not released yet`. Checked on the M5:
+ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
+clean Python 3.13 venv, `twine check`. **Do not publish before the RTX run**, which is blocked
+until its GPU is free. Remaining, in order:
+1. RTX: full suite from the branch (the presets were never run there), and the cost of
+   `courant` (reading the max speed back each step) at 1024²–4096².
+2. TestPyPI dry run (`gh workflow run publish.yml --ref release/0.2.0`), install in clean venvs,
+   tests on the M5 and the RTX.
+3. Set the date in CHANGELOG, merge `release/0.2.0` into `dev`, PR `dev` → `main` with `ci-ok`
+   green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
+
+Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
+`courant`, recipes with a Courant-based step, then step 4 below.
 
 ## Presets, merged into `dev` in `fa7a076`
 
