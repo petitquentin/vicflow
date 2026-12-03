@@ -113,6 +113,27 @@ sim.run(500)
 write_image("frame.png", sim.color, bits=16)
 ```
 
+The time step can follow the flow: with `courant`, `dt` becomes the largest
+step, and each step is shortened so that the fastest fluid moves at most
+`courant` cells. This suits runs that start at rest and speed up, such as
+Rayleigh-Taylor. `run_until` shortens the last steps to land exactly on a
+time, for frames evenly spaced in time:
+
+```python
+sim = Simulation(
+    grid,
+    np.zeros(grid.shape),
+    viscosity=1e-5,
+    dt=0.01,  # the largest step
+    density=density,
+    courant=2.0,  # at most 2 cells per step
+)
+for frame in range(1, 101):
+    sim.run_until(0.05 * frame)
+    write_image(f"frame{frame:03d}.png", sim.density, vmin=-1, vmax=1)
+print(sim.step_count, sim.last_dt)
+```
+
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
 the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
 with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon; AMD/ROCm
@@ -142,6 +163,10 @@ sim = Simulation(
     limiter="none",  # no limiter (default "scalars")
 )
 ```
+
+vic2d's `-cn` is a fixed `dt = cn / n` on an `n`-cell grid. Its `-constcn` uses
+the same units as `courant` (cells per step) but another rule to pick the
+step, so adaptive steps are not reproduced exactly.
 
 `time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
 large time steps and it can blow up next to walls.

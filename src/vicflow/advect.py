@@ -112,6 +112,19 @@ def interpolate(
     return out
 
 
+def extrapolate(now, prev, dt: float, dt_prev: float | None = None):
+    """Velocity extrapolated linearly in time to ``t + dt/2`` and ``t + dt``.
+
+    ``now`` is the velocity at ``t``, ``prev`` the one at ``t - dt_prev``
+    (``dt_prev`` defaults to ``dt``). Works on NumPy arrays and torch tensors.
+    """
+    if dt_prev is None or dt_prev == dt:
+        return 1.5 * now - 0.5 * prev, 2 * now - prev  # the same, rounded as before
+    r = dt / dt_prev
+    slope = now - prev
+    return now + (0.5 * r) * slope, now + r * slope
+
+
 def backtrace_rk4(
     u: np.ndarray,
     v: np.ndarray,
@@ -120,6 +133,7 @@ def backtrace_rk4(
     u_prev: np.ndarray | None = None,
     v_prev: np.ndarray | None = None,
     walls: tuple[bool, bool] = (False, False),
+    dt_prev: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Departure points of every node after one RK4 step backwards in time.
 
@@ -128,8 +142,8 @@ def backtrace_rk4(
 
     Without ``u_prev, v_prev`` the velocity is frozen at ``(u, v)`` over the
     step, as in vic2d (first order in time). With the velocities of the
-    previous step, at ``t - dt``, it is extrapolated linearly in time to
-    ``t + dt/2`` and ``t + dt`` (second order).
+    previous step, at ``t - dt_prev`` (``dt_prev`` defaults to ``dt``), it is
+    extrapolated linearly in time to ``t + dt/2`` and ``t + dt`` (second order).
 
     Returns the departure positions in grid-index units.
     """
@@ -140,9 +154,7 @@ def backtrace_rk4(
     if u_prev is None or v_prev is None:
         vel_end = vel_mid = vel_now
     else:
-        vel_prev = np.stack([u_prev, v_prev])
-        vel_end = 2 * vel_now - vel_prev  # at t + dt
-        vel_mid = 1.5 * vel_now - 0.5 * vel_prev  # at t + dt/2
+        vel_mid, vel_end = extrapolate(vel_now, np.stack([u_prev, v_prev]), dt, dt_prev)
 
     k1 = vel_end  # the nodes themselves: no interpolation needed
     k2 = interpolate(vel_mid, x - 0.5 * s * k1[0], y - 0.5 * s * k1[1], walls)
@@ -163,11 +175,12 @@ def advect(
     v_prev: np.ndarray | None = None,
     walls: tuple[bool, bool] = (False, False),
     limit_from: int | None = None,
+    dt_prev: float | None = None,
 ) -> np.ndarray:
     """Advect fields of shape ``(k, nx, ny)`` by one time step.
 
-    See ``backtrace_rk4`` for the meaning of ``u_prev, v_prev``, and
+    See ``backtrace_rk4`` for the meaning of ``u_prev, v_prev, dt_prev``, and
     ``interpolate`` for ``limit_from``. The velocity is never limited.
     """
-    px, py = backtrace_rk4(u, v, dt, h, u_prev, v_prev, walls)
+    px, py = backtrace_rk4(u, v, dt, h, u_prev, v_prev, walls, dt_prev)
     return interpolate(fields, px, py, walls, limit_from)
