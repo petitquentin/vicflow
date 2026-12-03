@@ -106,7 +106,7 @@ Nothing. Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/str
 without running the suite on the RTX (busy on 2026-12-03, merged at the user's request): run
 it there when the GPU is free.
 
-## Presets, merged into `dev` (`feat/presets`)
+## Presets, merged into `dev` in `fa7a076`
 
 Audit and choices in `docs/presets-audit.md` (local, excluded from git). Three experimental
 public modules, NumPy only (no kernel changes):
