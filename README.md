@@ -172,6 +172,19 @@ holds the vic2d runs used as an oracle and the scripts that regenerate them.
 [`validation/turbulence_vs_legacy.py`](https://github.com/petitquentin/vicflow/blob/main/validation/turbulence_vs_legacy.py) runs a larger
 case (decaying turbulence, 1024²) with both codes and draws them side by side.
 
+## Citing
+
+If you use vicflow in your work, please cite it:
+
+```bibtex
+@misc{vicflow2026,
+  author       = {Quentin Petit},
+  title        = {vicflow: a {GPU}-accelerated {2D} vortex-in-cell fluid simulator for generative art},
+  howpublished = {\url{https://github.com/petitquentin/vicflow}},
+  year         = {2026}
+}
+```
+
 ## Credits
 
 The numerical method comes from vic2d by Mark J. Stock. If you use vicflow,
