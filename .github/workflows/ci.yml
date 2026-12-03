@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev, "release/**"]
+  pull_request:
+  workflow_call: # run by publish.yml before building
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # GitHub runners have no usable GPU: the torch tests run on the CPU, without fused kernels.
+  VICFLOW_ALLOW_NO_FUSED_KERNEL: "1"
+  # Linux wheels of torch on PyPI bundle CUDA (several GB); the CPU ones are enough here.
+  TORCH_CPU_INDEX: https://download.pytorch.org/whl/cpu
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - run: uvx ruff@0.17.6 check .
+      - run: uvx ruff@0.17.6 format --check .
+
+  # The installed wheel (not src/) is what the tests import, so packaging mistakes show up here.
+  test:
+    name: test (${{ matrix.os }}, py${{ matrix.python }}${{ matrix.variant && format(', {0}', matrix.variant) || '' }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          # oldest supported versions, as declared in pyproject.toml
+          - { os: ubuntu-latest, python: "3.11", variant: oldest, numpy: "2.0.2", torch: "2.14.*" }
+          # torch is optional: the NumPy backend must work alone
+          - { os: ubuntu-latest, python: "3.13", variant: no-torch, torch: none }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python }}
+          activate-environment: true
+      - name: Install torch
+        if: matrix.torch != 'none'
+        run: |
+          # --index takes precedence over PyPI; the other dependencies still come from PyPI
+          if [ "$RUNNER_OS" = "Linux" ]; then index="--index $TORCH_CPU_INDEX"; fi
+          uv pip install $index "torch${{ matrix.torch && format('=={0}', matrix.torch) || '' }}"
+      - name: Install vicflow
+        run: uv pip install . "pytest>=9.2" ${{ matrix.numpy && format('numpy=={0}', matrix.numpy) || '' }}
+      - run: python -m pytest -ra
+
+  # The lockfile must match pyproject.toml, and the package must build and pass PyPI's checks.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - run: uv lock --check
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+
+  # Single status for branch protection, so the rule does not depend on the matrix.
+  ci-ok:
+    if: always()
+    needs: [lint, test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false" ]
