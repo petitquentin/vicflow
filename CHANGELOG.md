@@ -5,6 +5,30 @@ All notable changes to vicflow are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may
 change the API or the default results.
 
+## [Unreleased]
+
+### Added
+
+- Adaptive time step: `Simulation(courant=...)` shortens each step so that
+  the fastest fluid moves at most `courant` cells, `dt` being the largest
+  step. The maximum speed is extrapolated in time to the end of the step,
+  and the step grows by at most 1.4× per step. Reads the maximum speed back from the
+  device at every step (+0.3 to 1.1 ms per step on an Apple M5).
+- `Simulation.step(dt)` takes one step of a given size; `last_dt` is the
+  size of the last step.
+- `Simulation.run_until(time)` lands exactly on `time`, shortening the last
+  one or two steps.
+
+### Changed
+
+- `time_order=2` extrapolates the velocity with the actual ratio of the
+  current to the previous step, so it stays second order with variable steps.
+  Results with a fixed step are unchanged. A step shorter than a quarter of
+  the planned one does not become the reference of the extrapolation (its
+  velocity change is mostly round-off), and a step more than 4 times longer
+  than the time since the reference velocity freezes the velocity instead.
+- `dt <= 0` is rejected.
+
 ## [0.1.0] - 2026-12-03
 
 First release.
@@ -52,4 +76,5 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0

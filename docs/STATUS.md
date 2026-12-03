@@ -78,8 +78,30 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
-`<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
+**Adaptive time step**, branch `feat/adaptive-dt` (not merged yet). `Simulation(courant=C)`: `dt`
+becomes the largest step, each step is shortened so that `max|u| dt <= C h`, with the maximum
+speed extrapolated linearly in time to the end of the step when it grows, and the step growing by
+at most 1.4× per step (vic2d's limit). The extrapolations (speed, and velocity with
+`time_order=2`) start from a reference: the start of the last step that was not shorter than a
+quarter of the planned one, since over a tiny step the velocity change is round-off that the
+ratio `dt / dt_prev` (up to 1e15) would amplify (review finding: 37 on max |ω| = 47.5 after
+`run(10)` + `run_until(1.0)` with dt = 0.1). Beyond a ratio of 4 the backtrace freezes the
+velocity for that step. `run_until` skips a remainder below 1e-9 of a step and rejects a non-finite
+time. `step(dt)` takes a step of a given size, `last_dt` records it,
+`run_until(t)` lands exactly on `t` (the last step, or the last two equal ones, shortened; the
+growth limit counts from the planned step). `time_order=2` now extrapolates with the actual ratio
+`dt / dt_prev` (`advect.extrapolate`); fixed-step results are unchanged bit for bit (same formula
+when the steps are equal). Not a replay of vic2d's `-constcn`, which averages the speed over a few
+steps and uses `nx + 1` nodes in its Courant number. Tests: `tests/test_adaptive_dt.py` (24, each new rule checked by mutation,
+including exact backtrace for a uniformly accelerating flow, and the energy drift of an inviscid
+flow with steps alternating 0.02 / 0.005: +0.7 %, against +8 % if the extrapolation assumes equal
+steps); 348 pass on the M5, the new and torch tests pass on the RTX. Cost of reading the maximum
+speed back at every step, M5 MPS: 512² 0.73 → 1.04 ms, 1024² 3.00 → 3.44 ms, 2048² 14.9 → 16.0 ms
+per step. Not measured on the RTX (its GPU was busy with another job). README example (512 × 256
+Rayleigh-Taylor, `courant=2`, 60 frames to t = 3 with `run_until`): 770 steps in 0.95 s on the M5.
+
+Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
+`courant`, then step 4 below.
 
 ## Color (step 3), merged into `dev` in `c040135`
 
