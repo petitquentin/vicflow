@@ -215,9 +215,9 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
 ## Findings to keep in mind
 
 - GitHub's macOS arm64 runners were unavailable on 2026-12-03 ("not acquired by Runner ... capacity
-  constraints"): the macOS test job is cancelled after 15 min without running. And `ci-ok` stayed
-  green with that job cancelled, although its script is meant to fail on `cancelled`: to fix
-  before relying on it for PRs to `main`.
+  constraints"): the test matrix then ends "abandoned". `ci-ok` used to block only
+  failure/cancelled/skipped and stayed green; since `fix/ci-ok` it passes only if every job
+  succeeded, so PRs to `main` wait for a full green run (rerun the CI if macOS gets no runner).
 
 - **`time_order=1` (vic2d's frozen velocity) blows up next to walls at large time steps.**
   `stripes.py` (Mark Stock's recipe, walls all round, ν = κ = 1e-7, dt = 4/1024 ≈ vic2d's
