@@ -17,6 +17,16 @@ Limiter = Literal["none", "scalars", "all"]
 LIMIT_FROM = {"none": None, "scalars": 1, "all": 0}
 # largest growth of the adaptive time step from one step to the next (vic2d's)
 MAX_DT_GROWTH = 1.4
+# A step shorter than this fraction of the planned one (the end of a
+# run_until, an explicit step(dt)) does not become the reference of the time
+# extrapolations: over a very short interval, the change of the velocity is
+# mostly round-off, which extrapolating far ahead would amplify.
+SHORT_STEP = 0.25
+# beyond this ratio of the step to the time since the reference velocity, the
+# backtrace freezes the velocity (order 1) for that step instead of extrapolating
+MAX_EXTRAPOLATION = 4.0
+# run_until ends without stepping when less than this fraction of a step remains
+LEFTOVER = 1e-9
 
 
 def _shape(a) -> tuple[int, ...]:
@@ -95,9 +105,10 @@ class Simulation:
     ``dt`` is the time step. With ``courant``, it becomes the largest one:
     each step is shortened so that the fastest fluid moves at most
     ``courant`` cells, ``max|u| * dt <= courant * h``. The maximum speed is
-    extrapolated from the last two steps, so an accelerating flow is caught
-    one step early, and the step grows by at most a factor 1.4 from one step
-    to the next. The advection is stable at any step; ``courant`` bounds
+    extrapolated linearly in time to the end of the step from its rate of
+    change over the previous step, so an accelerating flow is caught one step
+    early, and the step grows by at most a factor 1.4 from one step to the
+    next. The advection is stable at any step; ``courant`` bounds
     its error, and order 1 needs a smaller value than order 2 next to walls.
     vic2d's ``-constcn`` uses the same units (cells per step) with a
     different rule (a running average of the speed over a few steps), so
@@ -188,12 +199,15 @@ class Simulation:
         self.time = 0.0
         self.step_count = 0
         self.last_dt: float | None = None
+        # Reference state of the time extrapolations: the velocity (with
+        # time_order=2) and its maximum (with courant) at the start of the
+        # last step that was not short, and the time elapsed since then.
         self._u_prev = None
         self._v_prev = None
-        # memory of the adaptive time step: the last step it chose, and the
-        # maximum speed it saw then
-        self._planned_dt: float | None = None
         self._vmax_prev: float | None = None
+        self._prev_span: float | None = None
+        # the last step the adaptive rule chose, for its growth limit
+        self._planned_dt: float | None = None
         self._update_velocity()
 
     @property
@@ -206,7 +220,7 @@ class Simulation:
             raise ValueError(f"vorticity has shape {_shape(value)}, grid is {self.grid.shape}")
         self._vorticity = self.backend.asarray(value)
         # the velocity of the previous step no longer belongs to this flow
-        self._u_prev = self._v_prev = self._vmax_prev = None
+        self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
 
     @property
@@ -265,15 +279,17 @@ class Simulation:
             raise FloatingPointError(
                 f"the velocity is not finite at step {self.step_count}: the run blew up"
             )
-        if self._vmax_prev is not None:
-            vmax_next = max(vmax, 2 * vmax - self._vmax_prev)
-        else:
-            vmax_next = vmax
+        limit = self.courant * self.grid.h
         dt = self.dt
-        if vmax_next * dt > self.courant * self.grid.h:
-            dt = self.courant * self.grid.h / vmax_next
         if self._planned_dt is not None:
             dt = min(dt, MAX_DT_GROWTH * self._planned_dt)
+        if vmax * dt > limit:
+            dt = limit / vmax
+        if self._vmax_prev is not None and vmax > self._vmax_prev:
+            # accelerating: the speed it will reach at the end of this step
+            vmax_end = vmax + (vmax - self._vmax_prev) / self._prev_span * dt
+            if vmax_end * dt > limit:
+                dt = limit / vmax_end
         return dt, vmax
 
     def step(self, dt: float | None = None) -> None:
@@ -302,9 +318,12 @@ class Simulation:
         if color is not None:
             first_color = len(fields)
             fields.extend(b.diffuse(color, self.color_diffusivity, dt, h))
-        u_prev, v_prev, limit_from = self._u_prev, self._v_prev, LIMIT_FROM[self.limiter]
+        u_prev = v_prev = dt_prev = None
+        if self._u_prev is not None and dt <= MAX_EXTRAPOLATION * self._prev_span:
+            u_prev, v_prev, dt_prev = self._u_prev, self._v_prev, self._prev_span
+        limit_from = LIMIT_FROM[self.limiter]
         fields = b.advect(
-            b.stack(fields), self.u, self.v, dt, h, u_prev, v_prev, limit_from, self.last_dt
+            b.stack(fields), self.u, self.v, dt, h, u_prev, v_prev, limit_from, dt_prev
         )
         w = fields[0]
         if walled:
@@ -314,13 +333,18 @@ class Simulation:
             self._density = fields[1]
         if color is not None:
             self._color = fields[first_color:]
-        if self.time_order == 2:
-            self._u_prev, self._v_prev = self.u, self.v
+        if dt >= SHORT_STEP * planned:
+            # this step's start becomes the reference
+            if self.time_order == 2:
+                self._u_prev, self._v_prev = self.u, self.v
+            self._vmax_prev, self._prev_span = vmax, dt
+        elif self._prev_span is not None:
+            self._prev_span += dt  # the reference is now further back
         self._update_velocity()
         self.time += dt
         self.step_count += 1
         self.last_dt = dt
-        self._planned_dt, self._vmax_prev = planned, vmax
+        self._planned_dt = planned
 
     def run(self, steps: int) -> None:
         for _ in range(steps):
@@ -331,13 +355,19 @@ class Simulation:
 
         The last steps are shortened to land exactly on ``time``: the last
         one if the remaining time fits in a step, the last two (equal) if it
-        fits in two, so that no step is tiny. The adaptive step's growth
-        limit counts from the step it planned, not the shortened one.
+        fits in two. A remainder below a billionth of a step (rounding) is
+        skipped. The adaptive step's growth limit counts from the step it
+        planned, not the shortened one.
         """
+        if not math.isfinite(time):
+            raise ValueError(f"time must be finite, got {time!r}")
         steps = 0
         while self.time < time:
             planned, vmax = self._plan()
             remaining = time - self.time
+            if remaining <= LEFTOVER * planned:
+                self.time = float(time)
+                break
             if remaining <= planned:
                 dt = remaining
             elif remaining < 2 * planned:

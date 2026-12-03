@@ -80,13 +80,19 @@ checked in a clean venv on the M5.
 
 **Adaptive time step**, branch `feat/adaptive-dt` (not merged yet). `Simulation(courant=C)`: `dt`
 becomes the largest step, each step is shortened so that `max|u| dt <= C h`, with the maximum
-speed extrapolated from the last two steps (`max(v, 2 v - v_before)`) and the step growing by at
-most 1.4× per step (vic2d's limit). `step(dt)` takes a step of a given size, `last_dt` records it,
+speed extrapolated linearly in time to the end of the step when it grows, and the step growing by
+at most 1.4× per step (vic2d's limit). The extrapolations (speed, and velocity with
+`time_order=2`) start from a reference: the start of the last step that was not shorter than a
+quarter of the planned one, since over a tiny step the velocity change is round-off that the
+ratio `dt / dt_prev` (up to 1e15) would amplify (review finding: 37 on max |ω| = 47.5 after
+`run(10)` + `run_until(1.0)` with dt = 0.1). Beyond a ratio of 4 the backtrace freezes the
+velocity for that step. `run_until` skips a remainder below 1e-9 of a step and rejects a non-finite
+time. `step(dt)` takes a step of a given size, `last_dt` records it,
 `run_until(t)` lands exactly on `t` (the last step, or the last two equal ones, shortened; the
 growth limit counts from the planned step). `time_order=2` now extrapolates with the actual ratio
 `dt / dt_prev` (`advect.extrapolate`); fixed-step results are unchanged bit for bit (same formula
 when the steps are equal). Not a replay of vic2d's `-constcn`, which averages the speed over a few
-steps and uses `nx + 1` nodes in its Courant number. Tests: `tests/test_adaptive_dt.py` (16,
+steps and uses `nx + 1` nodes in its Courant number. Tests: `tests/test_adaptive_dt.py` (24, each new rule checked by mutation,
 including exact backtrace for a uniformly accelerating flow, and the energy drift of an inviscid
 flow with steps alternating 0.02 / 0.005: +0.7 %, against +8 % if the extrapolation assumes equal
 steps); 348 pass on the M5, the new and torch tests pass on the RTX. Cost of reading the maximum
