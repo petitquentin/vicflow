@@ -1,15 +1,14 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-02. Update this file at the end of every work session:
+*Last updated: 2026-12-03. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
 
 | Repository / branch | Content |
 |---|---|
-| `petitquentin/vicflow` `main` | Stable, tagged versions; changes only through PRs from `dev`. |
-| `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
-| `petitquentin/vicflow` `release/0.1.0` | Preparing the first PyPI release: packaging metadata, dependency bounds, README, version from the package metadata. Merged into `dev` and `main`; can be deleted. |
+| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.1.0`, on PyPI); changes only through PRs from `dev`. |
+| `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, PyTorch backend with fused GPU kernels, walls, density, color, benchmarks. Only branch besides `main`. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -50,9 +49,7 @@ The legacy binary used as an oracle is built from the fork:
    none|scalars`). Reviewed: the kernels now keep NaNs like NumPy/PyTorch (Metal's `clamp` and
    min/max dropped them, hiding a blow-up), negative `limit_from` is rejected.
 
-## In progress
-
-**First PyPI release (0.1.0)**, branch `release/0.1.0`. Release audit of 2026-12-02 (kept outside the repository). Done: license `GPL-3.0-or-later` (vic2d
+9. **First PyPI release (0.1.0)**, released 2026-12-03 (branch `release/0.1.0`, merged and deleted). Release audit of 2026-12-02 (kept outside the repository). Done: license `GPL-3.0-or-later` (vic2d
 is "v3 or later"), classifiers, keywords and URLs; `numpy>=2.0` (tested with 2.0.2) and
 `torch>=2.14` (oldest tested); README install section and absolute links (PyPI cannot resolve
 relative ones); `__version__` read from the package metadata. The wheel was tested in clean venvs
@@ -79,7 +76,9 @@ the RTX machine (331 + 1 skip, Triton, with torch 2.14.1+cu126 kept). `CHANGELOG
 (https://pypi.org/project/vicflow/, with provenance attestation); `pip install "vicflow[torch]"`
 checked in a clean venv on the M5.
 
-Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
+## In progress
+
+Nothing. Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
 
 ## Color (step 3), merged into `dev` in `c040135`
@@ -123,7 +122,7 @@ Commits `6124193` (feature), `eb7e2ae` (review fixes; the review found no correc
 
 ## Benchmark against vic2d (for a possible paper)
 
-`benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`): Mark Stock's img19 recipe at
+`benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`, merged into `dev` and deleted): Mark Stock's img19 recipe at
 4096² (walls, density, RGB, `-cn 50`, 10 steps), vic2d vs vicflow CPU vs vicflow GPU on
 the RTX machine, 2026-12-02, two runs. Scripts, raw logs, `README.md` in English (method, versions,
 results, limitations) and `comparison.png`. Per step: vic2d 272 s and 495 s (the two runs!),
@@ -223,4 +222,4 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
 
 - Proposing the legacy fixes to Mark Stock (upstream PR): not yet. Do not open PRs or issues on
   `markstock/vic2d` or mention its author without explicit approval.
-- Merging `dev` into `main` and tagging a first version.
+- When to release the next version (merge `dev` into `main` through a PR, tag `v*`, approve the `pypi` environment).
