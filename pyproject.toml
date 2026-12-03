@@ -52,7 +52,7 @@ torch = [
 Homepage = "https://github.com/petitquentin/vicflow"
 Source = "https://github.com/petitquentin/vicflow"
 Issues = "https://github.com/petitquentin/vicflow/issues"
-Changelog = "https://github.com/petitquentin/vicflow/releases"
+Changelog = "https://github.com/petitquentin/vicflow/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["uv_build>=0.12.0,<0.13.0"]
