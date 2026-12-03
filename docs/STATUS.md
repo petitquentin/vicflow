@@ -9,6 +9,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 |---|---|
 | `petitquentin/vicflow` `main` | Initial commit only. Receives stable, tagged versions. |
 | `petitquentin/vicflow` `dev` | Validated work: audit, reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
+| `petitquentin/vicflow` `release/0.1.0` | Preparing the first PyPI release: packaging metadata, dependency bounds, README, version from the package metadata. Audit and checklist in `docs/release-audit-0.1.0.md`. |
 | `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter`, `feat/color` | Merged into `dev`; can be deleted. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
@@ -52,7 +53,31 @@ The legacy binary used as an oracle is built from the fork:
 
 ## In progress
 
-Nothing. Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
+**First PyPI release (0.1.0)**, branch `release/0.1.0`. The audit and the release checklist are in
+`docs/release-audit-0.1.0.md` (in French, 2026-12-02). Done: license `GPL-3.0-or-later` (vic2d
+is "v3 or later"), classifiers, keywords and URLs; `numpy>=2.0` (tested with 2.0.2) and
+`torch>=2.14` (oldest tested); README install section and absolute links (PyPI cannot resolve
+relative ones); `__version__` read from the package metadata. The wheel was tested in clean venvs
+with Python 3.11 and 3.13. API choices of §4 of that file, decided by the user and done:
+defaults `time_order=2` and `limiter="scalars"` (the legacy tests and
+`validation/turbulence_vs_legacy.py` pin vic2d's), `Poisson` no longer exported at the top level,
+`Simulation.vorticity`/`density`/`color` are properties whose setters check and copy the field
+(and, for the vorticity, recompute the velocity and drop the previous one), `u`/`v` read-only;
+README sections on array conventions, replaying vic2d and the public API; `tests/test_api.py`.
+The repository is public since 2026-12-03. GitHub rulesets: `main` takes changes only through a
+PR (merge commits, no approval needed) with the `ci-ok` check passing; `main` and `dev` cannot be
+force-pushed or deleted; `v*` tags cannot be moved or deleted.
+CI (`.github/workflows/ci.yml`): ruff; tests against the installed wheel on Linux (3.11, 3.12,
+3.13, torch CPU) and macOS (3.13; no GPU on the runners, so no fused kernel), oldest supported
+versions (numpy 2.0.2, torch 2.14) and without torch; `uv lock --check`, build, `twine check`.
+`ci-ok` sums it up for the ruleset. Publishing (`publish.yml`, Trusted Publishing): a `v*` tag
+runs CI then publishes to PyPI through the `pypi` environment (manual approval by the user,
+`v*` tags only); a manual run publishes `<version>.dev<run>` to TestPyPI (`testpypi` environment).
+Waiting on the user: PyPI and TestPyPI accounts with 2FA and a pending publisher on each (owner
+`petitquentin`, repo `vicflow`, workflow `publish.yml`, environment `pypi` / `testpypi`). Then the
+TestPyPI dry run, merge into `dev`, PR `dev` → `main`, `CHANGELOG.md`, tag `v0.1.0`.
+
+Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
 
 ## Color (step 3), merged into `dev` in `2aeaa1a`
@@ -140,8 +165,8 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
   t = 1.25 and explodes there at t ≈ 1.75 (max |u| 0.2 → 22 by t = 2.5, ~6 cells/step before).
   Stable to t = 3 with `time_order=2` (same dt, +25 % time) or with dt/2. Also stable at 4096²
   with either order. vic2d runs this scheme at `-cn 50` on 12288² according to its page; why it
-  survives there is not understood. Candidate change for the user: default `time_order=2` for art
-  runs (it breaks bit-matching vic2d, which the legacy tests pin with `time_order=1`).
+  survives there is not understood. Hence the default `time_order=2` since `release/0.1.0`
+  (the legacy tests pin `time_order=1`).
 
 - In periodic runs vic2d's MUDPACK never converges (stops at 10 cycles, relative error ~4e-4 vs a
   1e-5 target); with walls it converges to 1e-5. This is NOT what made vicflow and vic2d drift
@@ -158,7 +183,7 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
   on smooth fields. vicflow's energy matches it to 1e-6 when summed the same way.
 - vic2d writes the density image (`-tprint`) in 8 bits, ignoring `-16`: ρ = −1 + 2p/254.
 - vic2d's backtrace freezes the velocity (1st order in time): kinetic energy grows at large time
-  steps (+10 %/unit time at 1.4 cells/step). `time_order=2` removes it; default stays 1 to match vic2d.
+  steps (+10 %/unit time at 1.4 cells/step). `time_order=2` removes it (the default since `release/0.1.0`).
 - vic2d `stat.dat`: line k is the state after k + 1 steps, while its time column shows k·dt.
 - vic2d grids have n + 1 nodes per side; on periodic axes the last node duplicates the first.
   vicflow's `Grid(nx, ny, x_boundary, y_boundary)` counts cells: n nodes on a periodic axis,

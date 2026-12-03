@@ -101,7 +101,7 @@ def test_limiter_keeps_sharp_colors_in_range(grid):
     """M4' overshoots at sharp color edges; with the limiter the colors stay in [0, 1]."""
     w, _ = fields(grid)
     kwargs = {"viscosity": 1e-3, "dt": 0.01, "color": stripes(grid), "color_diffusivity": 0.0}
-    plain = Simulation(grid, w, **kwargs)
+    plain = Simulation(grid, w, limiter="none", **kwargs)
     limited = Simulation(grid, w, limiter="scalars", **kwargs)
     plain.run(20)
     limited.run(20)

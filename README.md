@@ -9,6 +9,17 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > kernel on GPUs (Triton, Metal). Obstacles, open boundaries and scene files
 > come next.
 
+## Installation
+
+```bash
+pip install vicflow            # NumPy backend (CPU)
+pip install "vicflow[torch]"   # adds the PyTorch backend: CUDA, Apple Silicon (MPS), CPU
+```
+
+vicflow needs Python 3.11 or later. With an NVIDIA driver older than 580
+(CUDA 12.x), install PyTorch from https://download.pytorch.org/whl/cu126
+before vicflow: the PyTorch wheels on PyPI need CUDA 13.
+
 ## Method
 
 The flow is described by its vorticity ω. Each time step:
@@ -41,6 +52,16 @@ sim.run(100)
 print(sim.time, sim.kinetic_energy())
 ```
 
+Fields have shape `(nx, ny)` and are indexed `[ix, iy]`, with y pointing up,
+like vic2d. Images and matplotlib put rows (y) first and y down, so plot a
+field transposed: `plt.imshow(sim.vorticity.T, origin="lower")`. The domain's
+longest side has length 1.
+
+Fields can be replaced between steps, e.g. to add a vortex in the middle of a
+run: `sim.vorticity = sim.vorticity + extra`. The velocity is recomputed from
+the new vorticity. Changing a field in place (`sim.vorticity[...] += ...`)
+does not update the velocity: assign the whole field.
+
 A box with walls all round, or a channel periodic in x:
 
 ```python
@@ -50,11 +71,10 @@ channel = Grid(512, 128, "periodic", "wall")  # 512 x 129 nodes
 
 A density field is carried by the flow and drives it through buoyancy
 (Boussinesq); with the default gravity, pointing down, heavy fluid sinks
-(vic2d's gravity points up: pass `gravity=(0, 1)` to replay a vic2d scene,
-and `vic2d_mean_flow=True` to match its mean-velocity convention).
+(vic2d's points up).
 At a sharp interface the M4′ interpolation overshoots and leaves grid-scale
-ripples; `limiter="scalars"` clips the advected density to its local range
-(vic2d has no limiter, so it is off by default).
+ripples; the default `limiter="scalars"` clips the advected density and color
+to their local range, and leaves the vorticity alone.
 Rayleigh-Taylor instability, heavy fluid over light:
 
 ```python
@@ -69,7 +89,6 @@ sim = Simulation(
     density=density,
     diffusivity=1e-5,
     buoyancy=1.0,
-    limiter="scalars",
 )
 ```
 
@@ -89,7 +108,6 @@ sim = Simulation(
     dt=0.002,
     color=color,
     color_diffusivity=1e-6,
-    limiter="scalars",
 )
 sim.run(500)
 write_image("frame.png", sim.color, bits=16)
@@ -99,14 +117,40 @@ On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
 the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
 with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon; AMD/ROCm
 should work through Triton but is untested).
-PyTorch wheels on PyPI target recent CUDA drivers; with an older NVIDIA driver
-(CUDA 12.x), install torch from https://download.pytorch.org/whl/cu126 first.
 
 ```python
 sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01, backend="torch")
 sim.run(100)
 w = sim.to_numpy(sim.vorticity)
 ```
+
+## Replaying a vic2d run
+
+vicflow's defaults favour stable, artefact-free runs over matching vic2d
+bit for bit. To reproduce a vic2d run, pass its conventions explicitly:
+
+```python
+sim = Simulation(
+    grid,
+    vorticity,
+    viscosity=1e-4,
+    dt=0.01,
+    density=density,
+    gravity=(0, 1),  # vic2d's gravity points up (only with a density field)
+    vic2d_mean_flow=True,  # its mean-velocity convention, which depends on the grid origin
+    time_order=1,  # velocity frozen during the backtrace (default 2: extrapolated)
+    limiter="none",  # no limiter (default "scalars")
+)
+```
+
+`time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
+large time steps and it can blow up next to walls.
+
+## Public API
+
+`Grid`, `Simulation` and the `vicflow.image` module. The other modules
+(`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
+may change between versions.
 
 ## Development
 
@@ -122,9 +166,10 @@ uv run python benchmarks/step_time.py   # ms per step for every available backen
 
 Work happens on `dev`; `main` only receives stable, tagged versions.
 
-`docs/legacy-audit.md` is the audit of vic2d that motivated this project.
-`tests/reference/` holds the vic2d runs used as an oracle and the scripts
-that regenerate them. `validation/turbulence_vs_legacy.py` runs a larger
+[`docs/legacy-audit.md`](https://github.com/petitquentin/vicflow/blob/main/docs/legacy-audit.md) (in French) is the audit of
+vic2d that motivated this project. [`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)
+holds the vic2d runs used as an oracle and the scripts that regenerate them.
+[`validation/turbulence_vs_legacy.py`](https://github.com/petitquentin/vicflow/blob/main/validation/turbulence_vs_legacy.py) runs a larger
 case (decaying turbulence, 1024²) with both codes and draws them side by side.
 
 ## Credits
@@ -143,4 +188,4 @@ please also cite it:
 
 ## License
 
-GPL-3.0, like vic2d. See `LICENSE`.
+GPL-3.0-or-later, like vic2d. See [`LICENSE`](https://github.com/petitquentin/vicflow/blob/main/LICENSE).

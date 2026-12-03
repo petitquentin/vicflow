@@ -110,7 +110,16 @@ def run(request):
         kwargs["density"] = read_case_field(inputs / case.density_input, TEMP_RANGE, case.grid)
     if case.color_input:
         kwargs["color"] = read_case_field(inputs / case.color_input, None, case.grid)
-    sim = Simulation(case.grid, w0, dt=0.01, backend=backend, vic2d_mean_flow=True, **kwargs)
+    sim = Simulation(
+        case.grid,
+        w0,
+        dt=0.01,
+        backend=backend,
+        vic2d_mean_flow=True,
+        time_order=1,
+        limiter="none",
+        **kwargs,
+    )
 
     stats, frames = [], {}
     for step in range(1, STEPS + 1):

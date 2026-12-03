@@ -77,6 +77,8 @@ def run_vicflow(out: Path, ic: Path, args: argparse.Namespace) -> tuple[float, n
         dt=args.dt,
         backend=args.backend,
         vic2d_mean_flow=True,
+        time_order=1,
+        limiter="none",
     )
     energy = []
     t0 = time.perf_counter()

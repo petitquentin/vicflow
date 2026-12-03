@@ -3,9 +3,10 @@
 import numpy as np
 import pytest
 
-from vicflow import Grid, Poisson, Simulation
+from vicflow import Grid, Simulation
 from vicflow.advect import interpolate, node_index
 from vicflow.diffusion import second_difference
+from vicflow.poisson import Poisson
 from vicflow.walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
 GRIDS = [

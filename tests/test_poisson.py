@@ -1,6 +1,7 @@
 import numpy as np
 
-from vicflow import Grid, Poisson
+from vicflow import Grid
+from vicflow.poisson import Poisson
 
 
 def laplacian_5pt(f, h):
