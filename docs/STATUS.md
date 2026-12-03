@@ -64,8 +64,18 @@ defaults `time_order=2` and `limiter="scalars"` (the legacy tests and
 `Simulation.vorticity`/`density`/`color` are properties whose setters check and copy the field
 (and, for the vorticity, recompute the velocity and drop the previous one), `u`/`v` read-only;
 README sections on array conventions, replaying vic2d and the public API; `tests/test_api.py`.
-Waiting on the user: making the repository public. Then CI, a TestPyPI dry run, merge to `main`,
-tag.
+The repository is public since 2026-12-03. GitHub rulesets: `main` takes changes only through a
+PR (merge commits, no approval needed) with the `ci-ok` check passing; `main` and `dev` cannot be
+force-pushed or deleted; `v*` tags cannot be moved or deleted.
+CI (`.github/workflows/ci.yml`): ruff; tests against the installed wheel on Linux (3.11, 3.12,
+3.13, torch CPU) and macOS (3.13; no GPU on the runners, so no fused kernel), oldest supported
+versions (numpy 2.0.2, torch 2.14) and without torch; `uv lock --check`, build, `twine check`.
+`ci-ok` sums it up for the ruleset. Publishing (`publish.yml`, Trusted Publishing): a `v*` tag
+runs CI then publishes to PyPI through the `pypi` environment (manual approval by the user,
+`v*` tags only); a manual run publishes `<version>.dev<run>` to TestPyPI (`testpypi` environment).
+Waiting on the user: PyPI and TestPyPI accounts with 2FA and a pending publisher on each (owner
+`petitquentin`, repo `vicflow`, workflow `publish.yml`, environment `pypi` / `testpypi`). Then the
+TestPyPI dry run, merge into `dev`, PR `dev` → `main`, `CHANGELOG.md`, tag `v0.1.0`.
 
 Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
 `<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
