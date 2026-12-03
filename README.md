@@ -113,6 +113,42 @@ sim.run(500)
 write_image("frame.png", sim.color, bits=16)
 ```
 
+## Scenes, palettes and recipes
+
+*Experimental: these modules may still change between minor versions, and
+with them the images they make.*
+
+`vicflow.recipes` holds complete scenes with tested parameters. Each recipe
+returns the arguments of `Simulation`, grid included, so any of them can be
+overridden:
+
+```python
+from vicflow import Simulation, recipes
+
+scene = recipes.rayleigh_taylor(1024, palette="ink", seed=3)
+sim = Simulation(**scene, backend="torch")
+sim.run(round(recipes.DURATIONS["rayleigh_taylor"] / sim.dt))
+```
+
+The recipes are `stripes` (thin buoyant color stripes, after Mark J. Stock's
+run19 and run27 images), `rayleigh_taylor` and `turbulence`; the
+[`examples/`](https://github.com/petitquentin/vicflow/tree/main/examples)
+scripts render them.
+
+`vicflow.scenes` has the building blocks: color `bands` and `stripes`,
+wavy `interface`s and `layers`, `vortex`, `dipole`, `shear_layer`, random
+`turbulence` and smooth `noise`, and `density_from_luminance`. They return
+NumPy arrays to combine freely. Lengths are in domain units and random
+patterns depend on the seed only, so the same scene at 256 cells is a quick
+preview of its run at 4096.
+
+`vicflow.palettes` has the color lists they paint with: built-in palettes
+(`palettes.names()`), your own (`["#15161d", "#23356b", ...]` or RGB
+triples), or a matplotlib colormap (`Palette.from_matplotlib("magma")`).
+Colors are interpolated in Oklab, so gradients look even.
+
+## GPU
+
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
 the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
 with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon; AMD/ROCm
@@ -148,7 +184,8 @@ large time steps and it can blow up next to walls.
 
 ## Public API
 
-`Grid`, `Simulation` and the `vicflow.image` module. The other modules
+`Grid`, `Simulation` and the `vicflow.image` module; `vicflow.scenes`,
+`vicflow.palettes` and `vicflow.recipes` are public but experimental. The other modules
 (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
 may change between versions.
 

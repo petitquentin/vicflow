@@ -1,0 +1,137 @@
+"""Complete scenes, ready to run: a grid, initial fields and tested parameters.
+
+Each recipe returns a ``dict`` of the arguments of :class:`~vicflow.Simulation`
+(``grid`` included), so a scene is one line, and any parameter can be
+overridden::
+
+    from vicflow import Simulation, recipes
+
+    scene = recipes.stripes(1024, seed=19)
+    sim = Simulation(**scene, backend="torch")
+    sim = Simulation(**{**scene, "viscosity": 1e-7}, backend="torch")
+
+``n`` is the number of cells along the longer side. Lengths, times and the
+random patterns do not depend on it (see ``vicflow.scenes``): a run at 512 is
+a preview of the same scene at 4096. The time step is fixed in time units, so
+a finer grid moves more cells per step. The viscosity and diffusivities scale
+with the cell size, so a finer grid also shows finer detail.
+
+``DURATIONS`` gives the time each recipe was tested to:
+``sim.run(round(recipes.DURATIONS["stripes"] / sim.dt))``.
+
+This module is experimental: recipes may still be adjusted between minor
+versions, which changes the images they make.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from . import scenes
+from .grid import Grid
+from .scenes import PaletteLike
+
+
+def _seeds(seed, count: int) -> list[np.random.SeedSequence]:
+    return scenes._children(seed, count)
+
+
+def stripes(
+    n: int = 1024,
+    *,
+    palette: PaletteLike = "ember",
+    width: tuple[float, float] = (0.001, 0.012),
+    jitter: float = 0.15,
+    contrast: float = 4.0,
+    seed=None,
+) -> dict:
+    """Hundreds of thin color stripes in a box, overturned by their own buoyancy.
+
+    The density follows the brightness of each stripe (bright is light), so
+    some layers are stable and some overturn, and plumes rise and sink
+    through the stack. Mark J. Stock's recipe for his run19 and run27 vic2d
+    images. Walls all round. Tested from 1024² to 8192² to t = 6.
+    """
+    grid = Grid.square(n, "wall")
+    s_color, s_noise = _seeds(seed, 2)
+    color = scenes.stripes(grid, palette, width=width, jitter=jitter, seed=s_color)
+    density = scenes.density_from_luminance(color, contrast)
+    density += 1e-3 * scenes.noise(grid, 1 / 256, seed=s_noise)  # seeds the instability
+    nu = 1e-3 * grid.h
+    return {
+        "grid": grid,
+        "vorticity": np.zeros(grid.shape),
+        "density": density,
+        "color": color,
+        "viscosity": nu,
+        "diffusivity": nu,
+        "color_diffusivity": nu,
+        "dt": 4.0 / 1024,
+    }
+
+
+def rayleigh_taylor(
+    n: int = 1024,
+    *,
+    aspect: float = 2.0,
+    palette: PaletteLike = "dusk",
+    wavy: float = 0.003,
+    thickness: float = 0.003,
+    seed=None,
+) -> dict:
+    """Heavy fluid over light in a channel, painted with horizontal color bands.
+
+    The interface sits halfway up, with a random perturbation of ``wavy``
+    rms amplitude and a ``tanh`` profile ``thickness`` thick; the bands (one
+    per palette color) are passive. Periodic in x, walls at the bottom and
+    top; ``aspect`` is width over height. Tested at 1024 x 512 to t = 3.
+    """
+    if not aspect >= 1:
+        raise ValueError(f"aspect must be at least 1 (width over height), got {aspect!r}")
+    grid = Grid(n, max(4, round(n / aspect)), "periodic", "wall")
+    (s_interface,) = _seeds(seed, 1)
+    height = grid.ny * grid.h / 2
+    line = scenes.interface(grid, height, wavy, seed=s_interface)
+    _, y = grid.coords()
+    return {
+        "grid": grid,
+        "vorticity": np.zeros(grid.shape),
+        "density": np.tanh((y - line[:, None]) / thickness),
+        "color": scenes.bands(grid, palette),
+        "viscosity": 2e-3 * grid.h,
+        "diffusivity": 1e-3 * grid.h,
+        "color_diffusivity": 1e-3 * grid.h,
+        "dt": 0.002,
+    }
+
+
+def turbulence(
+    n: int = 1024,
+    *,
+    palette: PaletteLike = "ocean",
+    bands: int = 8,
+    wavenumber: float = 6.0,
+    speed: float = 0.3,
+    seed=None,
+) -> dict:
+    """Decaying two-dimensional turbulence stirring horizontal bands of dye.
+
+    Random eddies about ``1 / wavenumber`` across, with an rms speed of
+    ``speed``, merge into ever larger vortices and wind the ``bands`` colors
+    sampled along the palette into spirals. Doubly periodic. Tested at 1024²
+    to t = 4.
+    """
+    grid = Grid.square(n)
+    (s_flow,) = _seeds(seed, 1)
+    return {
+        "grid": grid,
+        "vorticity": scenes.turbulence(grid, wavenumber, speed, seed=s_flow),
+        "color": scenes.bands(grid, palette, count=bands),
+        "viscosity": 1e-3 * grid.h,
+        "color_diffusivity": 1e-3 * grid.h,
+        "dt": 0.005,
+    }
+
+
+DURATIONS = {"stripes": 6.0, "rayleigh_taylor": 3.0, "turbulence": 4.0}
+"""The time each recipe was tested to."""

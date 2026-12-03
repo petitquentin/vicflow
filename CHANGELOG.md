@@ -5,6 +5,24 @@ All notable changes to vicflow are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may
 change the API or the default results.
 
+## [Unreleased]
+
+### Added
+
+- Presets, experimental (they may change between minor versions, and with them
+  the images they make):
+  - `vicflow.palettes`: `Palette`, a list of colors interpolated in Oklab (or
+    sRGB), and nine built-in palettes (`palettes.names()`); matplotlib
+    colormaps through `Palette.from_matplotlib`.
+  - `vicflow.scenes`: building blocks for initial fields, `bands`, `stripes`,
+    `layers`, `interface`, `noise`, `turbulence`, `vortex`, `dipole`,
+    `shear_layer`, `density_from_luminance`. Random patterns depend on the
+    seed only, not on the resolution.
+  - `vicflow.recipes`: complete scenes (`stripes`, `rayleigh_taylor`,
+    `turbulence`) as the arguments of `Simulation`, and the time each was
+    tested to (`DURATIONS`).
+- `examples/`: one script per recipe.
+
 ## [0.1.0] - 2026-12-03
 
 First release.
