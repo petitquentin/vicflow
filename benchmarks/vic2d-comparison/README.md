@@ -41,7 +41,7 @@ was seen running, but it was not reserved.
 | GPU | NVIDIA RTX 5000 Ada Generation **Laptop** GPU, 16 GiB, 76 SMs (9 728 CUDA cores), max SM clock 3105 MHz |
 | OS | Ubuntu 22.04.5, NVIDIA driver 550.163.01 |
 | vic2d | fork branch `fix/macos-build` at 1b4dcec (upstream plus build and bug fixes), gcc/gfortran 11.4, its own Release flags `-O2 -funroll-loops -ffast-math -fomit-frame-pointer -fopenmp` (no `-march=native`), libpng 1.6.37 |
-| vicflow | dev at 7a84a9f, Python 3, torch 2.14.1+cu126 (CUDA 12.6), Triton 3.8.0, NumPy 2.5.5 |
+| vicflow | dev at 1172216, Python 3, torch 2.14.1+cu126 (CUDA 12.6), Triton 3.8.0, NumPy 2.5.5 |
 | Threads | `OMP_NUM_THREADS=32` (vic2d), `torch.set_num_threads(32)` (vicflow CPU) |
 
 ## Method

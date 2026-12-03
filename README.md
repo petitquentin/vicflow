@@ -166,8 +166,7 @@ uv run python benchmarks/step_time.py   # ms per step for every available backen
 
 Work happens on `dev`; `main` only receives stable, tagged versions.
 
-[`docs/legacy-audit.md`](https://github.com/petitquentin/vicflow/blob/main/docs/legacy-audit.md) (in French) is the audit of
-vic2d that motivated this project. [`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)
+[`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)
 holds the vic2d runs used as an oracle and the scripts that regenerate them.
 [`validation/turbulence_vs_legacy.py`](https://github.com/petitquentin/vicflow/blob/main/validation/turbulence_vs_legacy.py) runs a larger
 case (decaying turbulence, 1024²) with both codes and draws them side by side.
