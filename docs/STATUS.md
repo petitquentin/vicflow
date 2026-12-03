@@ -102,7 +102,38 @@ checked in a clean venv on the M5.
 ## In progress
 
 Nothing. Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
-`courant`, then step 4 below.
+`courant`, recipes with a Courant-based step, then step 4 below. The presets were merged
+without running the suite on the RTX (busy on 2026-12-03, merged at the user's request): run
+it there when the GPU is free.
+
+## Presets, merged into `dev` (`feat/presets`)
+
+Audit and choices in `docs/presets-audit.md` (local, excluded from git). Three experimental
+public modules, NumPy only (no kernel changes):
+- `vicflow.palettes`: `Palette` (hex or RGB, interpolated in Oklab or sRGB, `sample`,
+  `reversed`, `from_matplotlib`), nine built-in palettes: `ember`, `dusk`, `garnet` (from the
+  gallery scripts), `ink`, `sumi`, `ocean`, `earth`, `pastel`, `neon`. Contact sheet:
+  `<gallery>/presets/palettes.png`. `garnet` is close to `ember`.
+- `vicflow.scenes`: `bands`, `stripes`, `layers`, `interface`, `noise`, `turbulence`, `vortex`,
+  `dipole`, `shear_layer`, `luminance`, `density_from_luminance`. Random patterns are Fourier
+  sums whose coefficients are drawn per row of modes, seeded by the seed and the wavenumber, in
+  the order 0, 1, −1, 2, …: identical at every resolution (to 1e-12 on shared nodes, including
+  non-dyadic sizes like 506 vs 512), and only the modes a grid can hold are drawn.
+- `vicflow.recipes`: `stripes`, `rayleigh_taylor`, `turbulence`, each a dict of `Simulation`
+  arguments (grid included); viscosity ∝ h, fixed dt in time units; `DURATIONS`.
+- `examples/`: one script per recipe; frames in `<gallery>/presets/`.
+- Checked on the M5 (MPS): every recipe at 256, 1024 and 2048 to its duration, no blow-up.
+  A coarse run previews a fine one only while the flow is young: color correlation 256 vs 1024
+  stays above 0.9 to t = 1 (`rayleigh_taylor`), 1.3 (`turbulence`), 6 (`stripes`), then drops
+  (0.11 and 0.45 at the end). Pinning the viscosity across resolutions barely helps (0.69 →
+  0.75 for RT at t = 1.5), nor does a stronger seeded perturbation: it is the chaos of the flow.
+- An independent review found no math error; its findings (cost of the lattice sum, seeds
+  indexed by lattice position so float rounding of `n * h` could change a pattern, RT channel
+  height rounding, seed types, shared streams, loose tests) were fixed or documented.
+- Not done (audit P2/P3): `colorize` (palette on a scalar field), image of any size and a
+  `photo` recipe, `splats`, marbling (needs a run callback), `strata` (blows up, anomaly 3.1 of
+  the 1.0 plan), detail levels calibrated at 4096², recipes with a Courant-based step
+  (`courant=` is now on `dev`).
 
 ## Color (step 3), merged into `dev` in `c040135`
 
