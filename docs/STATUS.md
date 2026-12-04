@@ -105,12 +105,15 @@ checked in a clean venv on the M5.
 version bumped, CHANGELOG entries moved under `[0.2.0] - not released yet`. Checked on the M5:
 ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
 clean Python 3.13 venv, `twine check`. **Do not publish before the RTX run**, which is blocked
-until its GPU is free. Remaining, in order:
-1. RTX: full suite from the branch (the presets were never run there), and the cost of
-   `courant` (reading the max speed back each step) at 1024²–4096².
-2. TestPyPI dry run (`gh workflow run publish.yml --ref release/0.2.0`), install in clean venvs,
+until its GPU is free. RTX, 2026-12-04, branch copied as is (torch 2.14.1+cu126, Triton):
+433 tests + 2 skips (matplotlib absent, MPS only) in 95 s. Cost of `courant` there (max speed
+read back each step; `courant=100` so the steps stay equal, `time_order=2`, `limiter="scalars"`,
+best of 3 interleaved runs): vorticity only 1024² 0.39 → 0.42 ms, 2048² 2.21 → 2.30 ms,
+4096² 14.2 → 15.2 ms; with density + RGB 1024² 1.01 → 1.05 ms, 2048² 6.50 → 6.61 ms,
+4096² 36.5 → 37.6 ms (+2 to 8 %). Remaining, in order:
+1. TestPyPI dry run (`gh workflow run publish.yml --ref release/0.2.0`), install in clean venvs,
    tests on the M5 and the RTX.
-3. Set the date in CHANGELOG, merge `release/0.2.0` into `dev`, PR `dev` → `main` with `ci-ok`
+2. Set the date in CHANGELOG, merge `release/0.2.0` into `dev`, PR `dev` → `main` with `ci-ok`
    green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
 
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
