@@ -7,7 +7,7 @@ change the API or the default results.
 
 ## [Unreleased]
 
-## [0.2.0] - not released yet
+## [0.2.0] - 2026-12-04
 
 Adaptive time step and experimental presets (palettes, scene building
 blocks, recipes). Results with a fixed time step are unchanged.

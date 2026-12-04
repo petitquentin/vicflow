@@ -102,7 +102,7 @@ checked in a clean venv on the M5.
 ## In progress
 
 **Release 0.2.0** (adaptive time step + presets, without `colorize`), branch `release/0.2.0`:
-version bumped, CHANGELOG entries moved under `[0.2.0] - not released yet`. Checked on the M5:
+version bumped, CHANGELOG entries moved under `[0.2.0]`, dated 2026-12-04. Checked on the M5:
 ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
 clean Python 3.13 venv, `twine check`. **Do not publish before the RTX run**, which is blocked
 until its GPU is free. RTX, 2026-12-04, branch copied as is (torch 2.14.1+cu126, Triton):
@@ -115,7 +115,7 @@ installed with `--no-deps` from TestPyPI (dependencies from PyPI) in clean venvs
 torch 2.15.0, 434 tests + 1 skip; RTX Python 3.12, torch 2.14.1+cu126, 433 + 2 skips. README
 badges added afterwards (`e0482fd`, pepy.tech for downloads: shields' pypistats badge was rate
 limited). Remaining:
-1. Set the date in CHANGELOG, merge `release/0.2.0` into `dev`, PR `dev` → `main` with `ci-ok`
+1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`. Next: PR `dev` → `main` with `ci-ok`
    green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
 
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
