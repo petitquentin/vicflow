@@ -1,16 +1,14 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-02. Update this file at the end of every work session:
+*Last updated: 2026-12-03. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
 
 | Repository / branch | Content |
 |---|---|
-| `petitquentin/vicflow` `main` | Stable, tagged versions; changes only through PRs from `dev`. |
-| `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, validation script, PyTorch backend with fused GPU kernels. |
-| `petitquentin/vicflow` `release/0.1.0` | Preparing the first PyPI release: packaging metadata, dependency bounds, README, version from the package metadata. Merged into `dev` and `main`; can be deleted. |
-| `petitquentin/vicflow` `feat/torch-backend`, `feat/walls`, `feat/density`, `feat/m4-limiter`, `feat/color` | Merged into `dev`; can be deleted. |
+| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.1.0`, on PyPI); changes only through PRs from `dev`. |
+| `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, PyTorch backend with fused GPU kernels, walls, density, color, benchmarks. Only branch besides `main`. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
 The legacy binary used as an oracle is built from the fork:
@@ -51,9 +49,7 @@ The legacy binary used as an oracle is built from the fork:
    none|scalars`). Reviewed: the kernels now keep NaNs like NumPy/PyTorch (Metal's `clamp` and
    min/max dropped them, hiding a blow-up), negative `limit_from` is rejected.
 
-## In progress
-
-**First PyPI release (0.1.0)**, branch `release/0.1.0`. Release audit of 2026-12-02 (kept outside the repository). Done: license `GPL-3.0-or-later` (vic2d
+9. **First PyPI release (0.1.0)**, released 2026-12-03 (branch `release/0.1.0`, merged and deleted). Release audit of 2026-12-02 (kept outside the repository). Done: license `GPL-3.0-or-later` (vic2d
 is "v3 or later"), classifiers, keywords and URLs; `numpy>=2.0` (tested with 2.0.2) and
 `torch>=2.14` (oldest tested); README install section and absolute links (PyPI cannot resolve
 relative ones); `__version__` read from the package metadata. The wheel was tested in clean venvs
@@ -76,10 +72,83 @@ Trusted publishers are declared on PyPI and TestPyPI (owner `petitquentin`, repo
 workflow `publish.yml`, environment `pypi` / `testpypi`). 2026-12-03: TestPyPI dry run published
 `0.1.0.dev1`; installed from TestPyPI in clean venvs, the tests pass on the M5 (332, Metal) and on
 the RTX machine (331 + 1 skip, Triton, with torch 2.14.1+cu126 kept). `CHANGELOG.md` written.
-Last step: tag `v0.1.0` on `main` and approve the `pypi` deployment.
+**Released 2026-12-03**: tag `v0.1.0` on `main` (`45e57ce`), published to PyPI by `publish.yml`
+(https://pypi.org/project/vicflow/, with provenance attestation); `pip install "vicflow[torch]"`
+checked in a clean venv on the M5.
 
-Other candidates: Next candidates: an adaptive time step (vic2d's `-constcn`), a 4096²–8192² run of
-`<gallery>/stripes-recipe/stripes.py` on the RTX, then step 4 below.
+10. **Adaptive time step**, merged into `dev` in `b32d9e0` (`a620725` feature, `814079b` review
+   fixes). `Simulation(courant=C)`: `dt`
+   becomes the largest step, each step is shortened so that `max|u| dt <= C h`, with the maximum
+   speed extrapolated linearly in time to the end of the step when it grows, and the step growing by
+   at most 1.4× per step (vic2d's limit). The extrapolations (speed, and velocity with
+   `time_order=2`) start from a reference: the start of the last step that was not shorter than a
+   quarter of the planned one, since over a tiny step the velocity change is round-off that the
+   ratio `dt / dt_prev` (up to 1e15) would amplify (review finding: 37 on max |ω| = 47.5 after
+   `run(10)` + `run_until(1.0)` with dt = 0.1). Beyond a ratio of 4 the backtrace freezes the
+   velocity for that step. `run_until` skips a remainder below 1e-9 of a step and rejects a non-finite
+   time. `step(dt)` takes a step of a given size, `last_dt` records it,
+   `run_until(t)` lands exactly on `t` (the last step, or the last two equal ones, shortened; the
+   growth limit counts from the planned step). `time_order=2` now extrapolates with the actual ratio
+   `dt / dt_prev` (`advect.extrapolate`); fixed-step results are unchanged bit for bit (same formula
+   when the steps are equal). Not a replay of vic2d's `-constcn`, which averages the speed over a few
+   steps and uses `nx + 1` nodes in its Courant number. Tests: `tests/test_adaptive_dt.py` (24, each new rule checked by mutation,
+   including exact backtrace for a uniformly accelerating flow, and the energy drift of an inviscid
+   flow with steps alternating 0.02 / 0.005: +0.7 %, against +8 % if the extrapolation assumes equal
+   steps); 356 pass on the M5 (also from the built wheel in a clean venv), 104 + 1 skip on the RTX; GitHub CI green except macOS, which got no runner. Cost of reading the maximum
+   speed back at every step, M5 MPS: 512² 0.73 → 1.04 ms, 1024² 3.00 → 3.44 ms, 2048² 14.9 → 16.0 ms
+   per step. Not measured on the RTX (its GPU was busy with another job). README example (512 × 256
+   Rayleigh-Taylor, `courant=2`, 60 frames to t = 3 with `run_until`): 770 steps in 0.95 s on the M5.
+
+## In progress
+
+**Release 0.2.0** (adaptive time step + presets, without `colorize`), branch `release/0.2.0`:
+version bumped, CHANGELOG entries moved under `[0.2.0]`, dated 2026-12-04. Checked on the M5:
+ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
+clean Python 3.13 venv, `twine check`. **Do not publish before the RTX run**, which is blocked
+until its GPU is free. RTX, 2026-12-04, branch copied as is (torch 2.14.1+cu126, Triton):
+433 tests + 2 skips (matplotlib absent, MPS only) in 95 s. Cost of `courant` there (max speed
+read back each step; `courant=100` so the steps stay equal, `time_order=2`, `limiter="scalars"`,
+best of 3 interleaved runs): vorticity only 1024² 0.39 → 0.42 ms, 2048² 2.21 → 2.30 ms,
+4096² 14.2 → 15.2 ms; with density + RGB 1024² 1.01 → 1.05 ms, 2048² 6.50 → 6.61 ms,
+4096² 36.5 → 37.6 ms (+2 to 8 %). TestPyPI dry run 2026-12-04 (run 3, CI green on every job including macOS): `0.2.0.dev3`
+installed with `--no-deps` from TestPyPI (dependencies from PyPI) in clean venvs: M5 Python 3.13,
+torch 2.15.0, 434 tests + 1 skip; RTX Python 3.12, torch 2.14.1+cu126, 433 + 2 skips. README
+badges added afterwards (`e0482fd`, pepy.tech for downloads: shields' pypistats badge was rate
+limited). Remaining:
+1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`. Next: PR `dev` → `main` with `ci-ok`
+   green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
+
+Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
+`courant`, recipes with a Courant-based step, then step 4 below.
+
+## Presets, merged into `dev` in `fa7a076`
+
+Audit and choices in `docs/presets-audit.md` (local, excluded from git). Three experimental
+public modules, NumPy only (no kernel changes):
+- `vicflow.palettes`: `Palette` (hex or RGB, interpolated in Oklab or sRGB, `sample`,
+  `reversed`, `from_matplotlib`), nine built-in palettes: `ember`, `dusk`, `garnet` (from the
+  gallery scripts), `ink`, `sumi`, `ocean`, `earth`, `pastel`, `neon`. Contact sheet:
+  `<gallery>/presets/palettes.png`. `garnet` is close to `ember`.
+- `vicflow.scenes`: `bands`, `stripes`, `layers`, `interface`, `noise`, `turbulence`, `vortex`,
+  `dipole`, `shear_layer`, `luminance`, `density_from_luminance`. Random patterns are Fourier
+  sums whose coefficients are drawn per row of modes, seeded by the seed and the wavenumber, in
+  the order 0, 1, −1, 2, …: identical at every resolution (to 1e-12 on shared nodes, including
+  non-dyadic sizes like 506 vs 512), and only the modes a grid can hold are drawn.
+- `vicflow.recipes`: `stripes`, `rayleigh_taylor`, `turbulence`, each a dict of `Simulation`
+  arguments (grid included); viscosity ∝ h, fixed dt in time units; `DURATIONS`.
+- `examples/`: one script per recipe; frames in `<gallery>/presets/`.
+- Checked on the M5 (MPS): every recipe at 256, 1024 and 2048 to its duration, no blow-up.
+  A coarse run previews a fine one only while the flow is young: color correlation 256 vs 1024
+  stays above 0.9 to t = 1 (`rayleigh_taylor`), 1.3 (`turbulence`), 6 (`stripes`), then drops
+  (0.11 and 0.45 at the end). Pinning the viscosity across resolutions barely helps (0.69 →
+  0.75 for RT at t = 1.5), nor does a stronger seeded perturbation: it is the chaos of the flow.
+- An independent review found no math error; its findings (cost of the lattice sum, seeds
+  indexed by lattice position so float rounding of `n * h` could change a pattern, RT channel
+  height rounding, seed types, shared streams, loose tests) were fixed or documented.
+- Not done (audit P2/P3): `colorize` (palette on a scalar field), image of any size and a
+  `photo` recipe, `splats`, marbling (needs a run callback), `strata` (blows up, anomaly 3.1 of
+  the 1.0 plan), detail levels calibrated at 4096², recipes with a Courant-based step
+  (`courant=` is now on `dev`).
 
 ## Color (step 3), merged into `dev` in `c040135`
 
@@ -122,7 +191,7 @@ Commits `6124193` (feature), `eb7e2ae` (review fixes; the review found no correc
 
 ## Benchmark against vic2d (for a possible paper)
 
-`benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`): Mark Stock's img19 recipe at
+`benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`, merged into `dev` and deleted): Mark Stock's img19 recipe at
 4096² (walls, density, RGB, `-cn 50`, 10 steps), vic2d vs vicflow CPU vs vicflow GPU on
 the RTX machine, 2026-12-02, two runs. Scripts, raw logs, `README.md` in English (method, versions,
 results, limitations) and `comparison.png`. Per step: vic2d 272 s and 495 s (the two runs!),
@@ -159,6 +228,11 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
    be monotone and conservative where vic2d's `-f2 + 6 f1 - 5 f0` stencil is neither.
 
 ## Findings to keep in mind
+
+- GitHub's macOS arm64 runners were unavailable on 2026-12-03 ("not acquired by Runner ... capacity
+  constraints"): the test matrix then ends "abandoned". `ci-ok` used to block only
+  failure/cancelled/skipped and stayed green; since `fix/ci-ok` it passes only if every job
+  succeeded, so PRs to `main` wait for a full green run (rerun the CI if macOS gets no runner).
 
 - **`time_order=1` (vic2d's frozen velocity) blows up next to walls at large time steps.**
   `stripes.py` (Mark Stock's recipe, walls all round, ν = κ = 1e-7, dt = 4/1024 ≈ vic2d's
@@ -222,4 +296,4 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
 
 - Proposing the legacy fixes to Mark Stock (upstream PR): not yet. Do not open PRs or issues on
   `markstock/vic2d` or mention its author without explicit approval.
-- Merging `dev` into `main` and tagging a first version.
+- When to release the next version (merge `dev` into `main` through a PR, tag `v*`, approve the `pypi` environment).

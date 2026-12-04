@@ -5,6 +5,48 @@ All notable changes to vicflow are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may
 change the API or the default results.
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-04
+
+Adaptive time step and experimental presets (palettes, scene building
+blocks, recipes). Results with a fixed time step are unchanged.
+
+### Added
+
+- Adaptive time step: `Simulation(courant=...)` shortens each step so that
+  the fastest fluid moves at most `courant` cells, `dt` being the largest
+  step. The maximum speed is extrapolated in time to the end of the step,
+  and the step grows by at most 1.4× per step. Reads the maximum speed back from the
+  device at every step (+0.3 to 1.1 ms per step on an Apple M5).
+- `Simulation.step(dt)` takes one step of a given size; `last_dt` is the
+  size of the last step.
+- `Simulation.run_until(time)` lands exactly on `time`, shortening the last
+  one or two steps.
+- Presets, experimental (they may change between minor versions, and with them
+  the images they make):
+  - `vicflow.palettes`: `Palette`, a list of colors interpolated in Oklab (or
+    sRGB), and nine built-in palettes (`palettes.names()`); matplotlib
+    colormaps through `Palette.from_matplotlib`.
+  - `vicflow.scenes`: building blocks for initial fields, `bands`, `stripes`,
+    `layers`, `interface`, `noise`, `turbulence`, `vortex`, `dipole`,
+    `shear_layer`, `density_from_luminance`. Random patterns depend on the
+    seed only, not on the resolution.
+  - `vicflow.recipes`: complete scenes (`stripes`, `rayleigh_taylor`,
+    `turbulence`) as the arguments of `Simulation`, and the time each was
+    tested to (`DURATIONS`).
+- `examples/`: one script per recipe.
+
+### Changed
+
+- `time_order=2` extrapolates the velocity with the actual ratio of the
+  current to the previous step, so it stays second order with variable steps.
+  Results with a fixed step are unchanged. A step shorter than a quarter of
+  the planned one does not become the reference of the extrapolation (its
+  velocity change is mostly round-off), and a step more than 4 times longer
+  than the time since the reference velocity freezes the velocity instead.
+- `dt <= 0` is rejected.
+
 ## [0.1.0] - 2026-12-03
 
 First release.
@@ -52,4 +94,6 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0

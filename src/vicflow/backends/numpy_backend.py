@@ -38,6 +38,6 @@ class NumpyBackend:
     def diffuse(self, field, nu, dt, h):
         return _diffusion.diffuse(field, nu, dt, h, self.grid.walls)
 
-    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None):
+    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
         walls = self.grid.walls
-        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, walls, limit_from)
+        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, walls, limit_from, dt_prev)

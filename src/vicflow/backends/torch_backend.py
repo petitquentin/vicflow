@@ -29,6 +29,7 @@ import warnings
 import numpy as np
 import torch
 
+from ..advect import extrapolate
 from ..diffusion import MAX_DIFFUSION_NUMBER
 from ..grid import Grid
 from ..poisson import Poisson, Scheme
@@ -332,13 +333,14 @@ class TorchBackend:
         dy = -s * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
         return interpolate(fields, dx, dy, ix, iy, walls, limit_from)
 
-    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None):
+    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
         vel_now = (u, v)
         if u_prev is None or v_prev is None:
             vel_mid = vel_end = vel_now
         else:
-            vel_end = (2 * u - u_prev, 2 * v - v_prev)
-            vel_mid = (1.5 * u - 0.5 * u_prev, 1.5 * v - 0.5 * v_prev)
+            u_mid, u_end = extrapolate(u, u_prev, dt, dt_prev)
+            v_mid, v_end = extrapolate(v, v_prev, dt, dt_prev)
+            vel_mid, vel_end = (u_mid, v_mid), (u_end, v_end)
         if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
             s, walls = dt / h, self.grid.walls
             return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, walls, limit_from)
