@@ -101,10 +101,25 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. Next candidates: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
-`courant`, recipes with a Courant-based step, then step 4 below. The presets were merged
-without running the suite on the RTX (busy on 2026-12-03, merged at the user's request): run
-it there when the GPU is free.
+**Release 0.2.0** (adaptive time step + presets, without `colorize`), branch `release/0.2.0`:
+version bumped, CHANGELOG entries moved under `[0.2.0]`, dated 2026-12-04. Checked on the M5:
+ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
+clean Python 3.13 venv, `twine check`. **Do not publish before the RTX run**, which is blocked
+until its GPU is free. RTX, 2026-12-04, branch copied as is (torch 2.14.1+cu126, Triton):
+433 tests + 2 skips (matplotlib absent, MPS only) in 95 s. Cost of `courant` there (max speed
+read back each step; `courant=100` so the steps stay equal, `time_order=2`, `limiter="scalars"`,
+best of 3 interleaved runs): vorticity only 1024² 0.39 → 0.42 ms, 2048² 2.21 → 2.30 ms,
+4096² 14.2 → 15.2 ms; with density + RGB 1024² 1.01 → 1.05 ms, 2048² 6.50 → 6.61 ms,
+4096² 36.5 → 37.6 ms (+2 to 8 %). TestPyPI dry run 2026-12-04 (run 3, CI green on every job including macOS): `0.2.0.dev3`
+installed with `--no-deps` from TestPyPI (dependencies from PyPI) in clean venvs: M5 Python 3.13,
+torch 2.15.0, 434 tests + 1 skip; RTX Python 3.12, torch 2.14.1+cu126, 433 + 2 skips. README
+badges added afterwards (`e0482fd`, pepy.tech for downloads: shields' pypistats badge was rate
+limited). Remaining:
+1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`. Next: PR `dev` → `main` with `ci-ok`
+   green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
+
+Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
+`courant`, recipes with a Courant-based step, then step 4 below.
 
 ## Presets, merged into `dev` in `fa7a076`
 

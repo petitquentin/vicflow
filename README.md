@@ -1,5 +1,13 @@
 # vicflow
 
+[![PyPI](https://img.shields.io/pypi/v/vicflow)](https://pypi.org/project/vicflow/)
+[![Python](https://img.shields.io/pypi/pyversions/vicflow)](https://pypi.org/project/vicflow/)
+[![Downloads per month](https://static.pepy.tech/badge/vicflow/month)](https://pepy.tech/projects/vicflow)
+[![Total downloads](https://static.pepy.tech/badge/vicflow)](https://pepy.tech/projects/vicflow)
+[![CI](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml?query=branch%3Amain)
+[![License](https://img.shields.io/pypi/l/vicflow)](https://github.com/petitquentin/vicflow/blob/main/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
+
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
 > **Status: early development.** What exists today is the solver on
