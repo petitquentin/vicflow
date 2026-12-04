@@ -110,10 +110,12 @@ until its GPU is free. RTX, 2026-12-04, branch copied as is (torch 2.14.1+cu126,
 read back each step; `courant=100` so the steps stay equal, `time_order=2`, `limiter="scalars"`,
 best of 3 interleaved runs): vorticity only 1024² 0.39 → 0.42 ms, 2048² 2.21 → 2.30 ms,
 4096² 14.2 → 15.2 ms; with density + RGB 1024² 1.01 → 1.05 ms, 2048² 6.50 → 6.61 ms,
-4096² 36.5 → 37.6 ms (+2 to 8 %). Remaining, in order:
-1. TestPyPI dry run (`gh workflow run publish.yml --ref release/0.2.0`), install in clean venvs,
-   tests on the M5 and the RTX.
-2. Set the date in CHANGELOG, merge `release/0.2.0` into `dev`, PR `dev` → `main` with `ci-ok`
+4096² 36.5 → 37.6 ms (+2 to 8 %). TestPyPI dry run 2026-12-04 (run 3, CI green on every job including macOS): `0.2.0.dev3`
+installed with `--no-deps` from TestPyPI (dependencies from PyPI) in clean venvs: M5 Python 3.13,
+torch 2.15.0, 434 tests + 1 skip; RTX Python 3.12, torch 2.14.1+cu126, 433 + 2 skips. README
+badges added afterwards (`e0482fd`, pepy.tech for downloads: shields' pypistats badge was rate
+limited). Remaining:
+1. Set the date in CHANGELOG, merge `release/0.2.0` into `dev`, PR `dev` → `main` with `ci-ok`
    green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
 
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
