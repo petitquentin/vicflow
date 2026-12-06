@@ -7,7 +7,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 
 | Repository / branch | Content |
 |---|---|
-| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.1.0`, on PyPI); changes only through PRs from `dev`. |
+| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.3.0`, on PyPI); changes only through PRs from `dev`. |
 | `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, PyTorch backend with fused GPU kernels, walls, density, color, benchmarks. Only branch besides `main`. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
@@ -101,7 +101,17 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. **Release 0.2.0: released 2026-12-04** (PR #2, tag `v0.2.0` on `main` at `e67f846`,
+Nothing. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
+`main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
+environment). Save/resume, `SimulationDiverged`, sources, callbacks and `frames`, `colorize`,
+image resampling. Checked before: ruff, `uv lock --check`, M5 565 tests + 1 skip (also from the
+built wheel in a clean Python 3.13 venv), RTX 564 + 2 skips; TestPyPI dry run `0.3.0.dev5`
+(CI green on every job) installed and tested on the M5 (torch 2.15.0, 565) and the RTX
+(torch 2.14.1+cu126, 564; the wheel unpacked next to the existing venv, which has no pip).
+After: `pip install "vicflow[torch]==0.3.0"` from PyPI in a clean venv on the M5, 565 tests
+pass (uv needed `--refresh` for a few minutes after publishing: its index cache).
+
+**Release 0.2.0: released 2026-12-04** (PR #2, tag `v0.2.0` on `main` at `e67f846`,
 published to PyPI by `publish.yml`). 2026-12-06: `pip install "vicflow[torch]==0.2.0"` from PyPI
 checked in a clean Python 3.13 venv on the M5 (torch 2.15.0, MPS): NumPy and torch runs with
 `courant`, a recipe. Record of the release:
