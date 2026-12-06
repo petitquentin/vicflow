@@ -103,12 +103,14 @@ sim = Simulation(
 Color is a stack of passive scalars of shape `(channels, nx, ny)`, usually
 RGB, carried and diffused (`color_diffusivity`) in the same advection pass.
 `vicflow.image` reads and writes PNGs (8 or 16 bits per channel) with y
-pointing up, like vic2d; the image needs one pixel per node:
+pointing up, like vic2d. With `grid=`, an image of any size is resampled to
+the grid's nodes (stretched if its proportions differ); without it, the image
+needs one pixel per node:
 
 ```python
 from vicflow.image import read_color, write_image
 
-color = read_color("start.png")  # (3, width, height), values in [0, 1]
+color = read_color("start.png", grid=grid)  # (3, *grid.shape), values in [0, 1]
 sim = Simulation(
     grid,
     vorticity,
@@ -176,6 +178,20 @@ young, before turbulence makes them drift apart.
 (`palettes.names()`), your own (`["#15161d", "#23356b", ...]` or RGB
 triples), or a matplotlib colormap (`Palette.from_matplotlib("magma")`).
 Colors are interpolated in Oklab, so gradients look even.
+
+`palettes.colorize` paints a scalar field with a palette. A run that carries
+only a density, rendered afterwards, is about twice as fast as one that
+carries RGB color, and its palette can change without running it again:
+
+```python
+from vicflow import palettes
+
+rgb = palettes.colorize(sim.density, "ocean", vmin=-1, vmax=1)  # (3, nx, ny)
+write_image("frame.png", rgb, bits=16)
+```
+
+Pass a fixed `vmin` and `vmax` for an image sequence: by default they are the
+field's own minimum and maximum, which change from frame to frame.
 
 ## GPU
 
