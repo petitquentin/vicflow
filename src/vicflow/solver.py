@@ -9,6 +9,7 @@ import shutil
 import uuid
 import warnings
 import zipfile
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -197,6 +198,11 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
+def _check_every(every) -> None:
+    if isinstance(every, bool) or not isinstance(every, (int, np.integer)) or every < 1:
+        raise ValueError(f"every must be a positive number of steps, got {every!r}")
+
+
 def _shape(a) -> tuple[int, ...]:
     return tuple(a.shape) if hasattr(a, "shape") else np.shape(a)
 
@@ -288,6 +294,19 @@ class Simulation:
     To replay a vic2d run, pass ``gravity=(0, 1)``, ``vic2d_mean_flow=True``,
     ``time_order=1`` and ``limiter="none"``.
 
+    ``sources`` (also ``sim.sources``, a list that can change between
+    steps) add to the fields during the run: vorticity to stir, dye or
+    heat to inject, a target to relax to. Each is a callable
+    ``source(sim, dt)`` returning the change it makes over the step; see
+    :mod:`vicflow.sources` for the protocol and ready-made ones. Their
+    changes enter the step with the buoyancy, before diffusion and
+    advection: no extra Poisson solve, first order in time.
+
+    ``run`` and ``run_until`` take a ``callback(sim)``, called every
+    ``every`` steps (when ``step_count`` is a multiple of it), e.g. to save
+    a checkpoint or report progress. :meth:`frames` steps to evenly spaced
+    times, for the images of an animation.
+
     Every ``check_finite_every`` steps (100 by default; ``None`` or 0 turns
     it off), the fields are checked for NaNs and infinities, which raises
     :class:`SimulationDiverged` instead of carrying on with a broken flow.
@@ -329,6 +348,7 @@ class Simulation:
         limiter: Limiter = "scalars",
         courant: float | None = None,
         check_finite_every: int | None = 100,
+        sources: Sequence[Callable] = (),
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
@@ -375,6 +395,7 @@ class Simulation:
         self.vic2d_mean_flow = bool(vic2d_mean_flow)
         self.limiter = limiter
         self.poisson = poisson
+        self.sources = list(sources)
         self.check_finite_every = int(check_finite_every or 0) or None
         self.backend = get_backend(backend, grid, poisson, dtype, device)
         self._vorticity = self.backend.asarray(vorticity)
@@ -488,6 +509,48 @@ class Simulation:
                 dt = limit / vmax_end
         return dt, vmax
 
+    def _add_sources(self, dt: float, w, rho, color):
+        """The fields at the start of the step plus the changes of the sources.
+
+        Also whether an impulsive source changed the vorticity: a jump the
+        velocity extrapolation must not cross.
+        """
+        fields = {"vorticity": w, "density": rho, "color": color}
+        jump = False
+        changes = [source(self, dt) for source in self.sources]  # all see the same state
+        for source, change in zip(self.sources, changes, strict=True):
+            if change is None:
+                continue
+            if not isinstance(change, dict):
+                raise TypeError(
+                    f"source {source!r} returned {type(change).__name__}, "
+                    "expected a dict of field changes or None"
+                )
+            for name, d in change.items():
+                if name not in fields:
+                    raise ValueError(
+                        f"source {source!r} changes {name!r}; fields are {tuple(fields)}"
+                    )
+                if d is None:
+                    continue
+                f = fields[name]
+                if f is None:
+                    raise ValueError(f"source {source!r} changes the {name}, which this run lacks")
+                d = self.backend.like(d)
+                try:
+                    fits = np.broadcast_shapes(tuple(d.shape), tuple(f.shape)) == tuple(f.shape)
+                except ValueError:
+                    fits = False
+                if not fits:
+                    raise ValueError(
+                        f"source {source!r} changes {name} with shape {tuple(d.shape)}, "
+                        f"which does not fit {tuple(f.shape)}"
+                    )
+                fields[name] = f + d  # new arrays: the previous state may be held
+                if name == "vorticity" and getattr(source, "impulsive", False):
+                    jump = True
+        return fields["vorticity"], fields["density"], fields["color"], jump
+
     def step(self, dt: float | None = None) -> None:
         """Advance by one time step: ``dt`` if given, else the usual one."""
         planned, vmax = self._plan()
@@ -501,6 +564,9 @@ class Simulation:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
         w, rho, color = self._vorticity, self._density, self._color
+        jump = False
+        if self.sources:
+            w, rho, color, jump = self._add_sources(dt, w, rho, color)
         if rho is not None:
             w = w + dt * b.baroclinic(rho, self.buoyancy, self.gravity)
         elif walled:
@@ -536,6 +602,9 @@ class Simulation:
             self._vmax_prev, self._prev_span = vmax, dt
         elif self._prev_span is not None:
             self._prev_span += dt  # the reference is now further back
+        if jump:
+            # the velocity before the jump is no reference for the one after it
+            self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
         self.time += dt
         self.step_count += 1
@@ -545,21 +614,32 @@ class Simulation:
         if every and self.step_count % every == 0:
             self.check_finite()
 
-    def run(self, steps: int) -> None:
+    def run(self, steps: int, *, callback: Callable | None = None, every: int = 1) -> None:
+        """Take ``steps`` steps.
+
+        ``callback(sim)`` is called after each step that brings
+        ``step_count`` to a multiple of ``every``: the count is the
+        simulation's, so a resumed run keeps the same schedule.
+        """
+        _check_every(every)
         for _ in range(steps):
             self.step()
+            if callback is not None and self.step_count % every == 0:
+                callback(self)
 
-    def run_until(self, time: float) -> int:
+    def run_until(self, time: float, *, callback: Callable | None = None, every: int = 1) -> int:
         """Step until ``self.time`` is ``time``; returns the number of steps.
 
         The last steps are shortened to land exactly on ``time``: the last
         one if the remaining time fits in a step, the last two (equal) if it
         fits in two. A remainder below a billionth of a step (rounding) is
         skipped. The adaptive step's growth limit counts from the step it
-        planned, not the shortened one.
+        planned, not the shortened one. ``callback`` and ``every`` are as
+        in :meth:`run`.
         """
         if not math.isfinite(time):
             raise ValueError(f"time must be finite, got {time!r}")
+        _check_every(every)
         steps = 0
         while self.time < time:
             planned, vmax = self._plan()
@@ -567,7 +647,9 @@ class Simulation:
             if remaining <= LEFTOVER * planned:
                 self.time = float(time)
                 break
-            if remaining <= planned:
+            if remaining <= planned * (1 + LEFTOVER):
+                # one step, even when rounding of the time makes it a hair
+                # longer than planned (10 steps of 0.01 do not sum to 0.1)
                 dt = remaining
             elif remaining < 2 * planned:
                 dt = remaining / 2
@@ -577,7 +659,44 @@ class Simulation:
             if dt == remaining:
                 self.time = float(time)  # no rounding left over
             steps += 1
+            if callback is not None and self.step_count % every == 0:
+                callback(self)
         return steps
+
+    def frames(
+        self,
+        interval: float,
+        until: float | None = None,
+        *,
+        callback: Callable | None = None,
+        every: int = 1,
+    ) -> Iterator[int]:
+        """Step to the times ``k * interval``, yielding ``k`` at each one.
+
+        For the images of an animation, evenly spaced in time whatever the
+        steps (``courant`` included)::
+
+            for k in sim.frames(0.05, until=3.0):
+                write_image(f"frame{k:04d}.png", sim.color)
+
+        The first frame is the first multiple of ``interval`` at or after the
+        current time (frame 0 for a new run); with ``until``, the last is at
+        or before it, otherwise it goes on until the loop stops. The numbers
+        count from time 0, so a run resumed from a file at a frame's time
+        goes on with the next numbers (yielding that frame again first).
+        ``callback`` and ``every`` are as in :meth:`run` (e.g. a checkpoint
+        every 1000 steps).
+        """
+        if not (math.isfinite(interval) and interval > 0):
+            raise ValueError(f"interval must be positive, got {interval!r}")
+        if until is not None and not math.isfinite(until):
+            raise ValueError(f"until must be finite, got {until!r}")
+        # the current time counts as frame k when within rounding of k * interval
+        k = math.ceil(self.time / interval - 1e-9)
+        while until is None or k * interval <= until + 1e-9 * interval:
+            self.run_until(k * interval, callback=callback, every=every)
+            yield k
+            k += 1
 
     def _fields(self) -> dict:
         """The state arrays, by name (the velocity is derived from the vorticity)."""
@@ -676,6 +795,8 @@ class Simulation:
                 "last_finite_step": self._last_finite_step,
             },
             "saved_from": saved_from,
+            # a record only: sources are code, given again to load()
+            "sources": [repr(source) for source in self.sources],
         }
         arrays = dict(self._fields())
         if self._u_prev is not None:
@@ -713,8 +834,14 @@ class Simulation:
         backend: BackendName | None = None,
         device: str | None = None,
         dtype: np.dtype | type | None = None,
+        sources: Sequence[Callable] | None = None,
     ) -> Simulation:
         """Resume a simulation from a file written by :meth:`save`.
+
+        ``sources`` are those of the resumed run: they are not saved (the
+        file only records their ``repr``), so pass them again; a warning
+        says so when the saved run had some and ``sources`` is not given
+        (``sources=[]`` resumes without them, on purpose).
 
         By default it resumes where it was saved: the same backend and, on
         that backend, the same dtype, device and choice of fused kernel.
@@ -727,6 +854,14 @@ class Simulation:
         """
         header, arrays = _read_file(path)
         saved = header["saved_from"]
+        saved_sources = header.get("sources") or []
+        if saved_sources and sources is None:
+            warnings.warn(
+                f"{path} was saved from a run with sources ({', '.join(map(str, saved_sources))}): "
+                "they are not saved; pass them again with load(..., sources=[...])",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         same_backend = backend is None or backend == saved["backend"]
         if backend is None:
             backend = saved["backend"]
@@ -767,6 +902,7 @@ class Simulation:
             backend=backend,
             device=device,
             dtype=dtype,
+            sources=sources or (),
             **params,
         )
         b = sim.backend

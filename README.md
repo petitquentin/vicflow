@@ -126,8 +126,9 @@ write_image("frame.png", sim.color, bits=16)
 The time step can follow the flow: with `courant`, `dt` becomes the largest
 step, and each step is shortened so that the fastest fluid moves at most
 `courant` cells. This suits runs that start at rest and speed up, such as
-Rayleigh-Taylor. `run_until` shortens the last steps to land exactly on a
-time, for frames evenly spaced in time:
+Rayleigh-Taylor. `run_until(t)` shortens the last steps to land exactly on
+`t`, and `frames(interval)` steps to every multiple of `interval`, for the
+images of an animation, evenly spaced in time:
 
 ```python
 sim = Simulation(
@@ -138,8 +139,7 @@ sim = Simulation(
     density=density,
     courant=2.0,  # at most 2 cells per step
 )
-for frame in range(1, 101):
-    sim.run_until(0.05 * frame)
+for frame in sim.frames(0.05, until=5.0):  # frame k at t = 0.05 k
     write_image(f"frame{frame:03d}.png", sim.density, vmin=-1, vmax=1)
 print(sim.step_count, sim.last_dt)
 ```
@@ -158,14 +158,18 @@ renamed, so a crash mid-save leaves the previous file whole. Files of a
 version of vicflow load in all later ones:
 
 ```python
-for frame in range(1, 1001):
-    sim.run_until(0.01 * frame)
+for frame in sim.frames(0.01, until=10.0):
     write_image(f"frame{frame:04d}.png", sim.color, bits=16)
     if frame % 50 == 0:
         sim.save("checkpoint.npz")
 
 sim = Simulation.load("checkpoint.npz")  # later, or on another machine
+for frame in sim.frames(0.01, until=10.0):  # numbering goes on from the saved time
+    ...
 ```
+
+`run` and `run_until` also take a `callback(sim)`, called every `every`
+steps of the simulation's count (`sim.run(10_000, callback=report, every=100)`).
 
 A run that blows up stops with `vicflow.SimulationDiverged` (a
 `FloatingPointError`), which names the fields with NaNs or infinities, the
@@ -174,6 +178,52 @@ every 100 steps (`check_finite_every=`; `None` turns it off), at the cost of
 one read back from the GPU per check; with `courant`, a blow-up is caught at
 the next step. `save` refuses a state that is not finite, so it never overwrites a
 good checkpoint with a broken one.
+
+## Sources: stirring, injecting, feeding
+
+Sources add to the flow while it runs: a vortex dropped at some time, dye or
+heat poured in, noise that keeps the fluid stirred, colors fed back from an
+image. They enter each step together with the buoyancy, before diffusion and
+advection, so they cost no extra solve (assigning `sim.vorticity` between
+steps does); like the buoyancy, they act on the flow from the next step on.
+`vicflow.sources` has ready-made ones (experimental):
+
+```python
+from vicflow import scenes, sources
+
+sim = Simulation(
+    grid,
+    vorticity,
+    viscosity=1e-5,
+    dt=0.002,
+    color=color,
+    sources=[
+        sources.Impulse("vorticity", scenes.vortex(grid, (0.3, 0.5), 0.02, 50.0), at=1.0),
+        sources.Noise(0.5, seed=7, end=2.0),  # white noise on the vorticity
+        sources.Relax("color", color, rate=0.2, where=edge_band),  # keep the edges colored
+    ],
+)
+```
+
+`Rate` (a constant input: vic2d's heat source `-qf`), `Impulse` (all at once,
+at a given time; the velocity is then not extrapolated across the jump),
+`Noise` (vic2d's `-va`, as a white noise whose effect does not depend on the
+step), `Suppress` (wears the strongest
+vortices down: vic2d's `-vr`) and `Relax` (towards a target: vic2d's `-cr`).
+Each acts over a time window, `start` to `end`. `sim.sources` is a list that
+can change between steps. A source of your own is any function
+`source(sim, dt)` returning the change it makes over the step, as a dict of
+arrays for `"vorticity"`, `"density"` or `"color"`:
+
+```python
+def stir(sim, dt):  # a vortex that turns at the center, then fades
+    return {"vorticity": dt * np.exp(-sim.time) * spot}
+```
+
+Sources are code, so they are not saved with the simulation (the file
+records what they were): pass them again, `Simulation.load(path,
+sources=[...])`. `Noise` draws from its seed, its field and the step number,
+so a run resumed on the same backend, device and dtype gets the same noise.
 
 ## Scenes, palettes and recipes
 
@@ -268,7 +318,8 @@ large time steps and it can blow up next to walls.
 `Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
 files of earlier ones); `vicflow.scenes`,
-`vicflow.palettes` and `vicflow.recipes` are public but experimental. The other modules
+`vicflow.palettes`, `vicflow.recipes` and `vicflow.sources` are public but
+experimental. The other modules
 (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
 may change between versions.
 

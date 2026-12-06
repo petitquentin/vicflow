@@ -9,6 +9,21 @@ change the API or the default results.
 
 ### Added
 
+- Sources: `Simulation(sources=[...])` and `sim.sources`, callables
+  `source(sim, dt)` returning the change they make to the vorticity, density
+  or color over a step. They enter the step with the buoyancy (first order
+  in time, no extra Poisson solve); after an `impulsive` change of the
+  vorticity, the next step does not extrapolate the velocity across it.
+  `vicflow.sources` (experimental) has `Rate`, `Impulse`, `Noise`, `Suppress`
+  and `Relax`, covering vic2d's `-qf`, `-va` (without its `-vas` ramp), `-vr`
+  and `-cr`. Sources are not saved; `Simulation.load(path, sources=[...])`
+  takes them again, and the file records their `repr`.
+- `run(steps, callback=, every=)` and `run_until(time, callback=, every=)`
+  call `callback(sim)` when the step count reaches a multiple of `every`.
+- `Simulation.frames(interval, until=None, callback=, every=)` steps to every
+  multiple of `interval` and yields its number: images evenly spaced in time, numbered
+  from time 0 (a resumed run goes on with the next numbers).
+
 - `Simulation.save(path)` and `Simulation.load(path, backend=, device=,
   dtype=)`: the whole state in an `.npz` file with a versioned JSON header.
   By default a file resumes where it ran (backend, device, dtype, fused
@@ -32,6 +47,9 @@ change the API or the default results.
 
 ### Changed
 
+- `run_until` takes a single step when the time left is a step to within
+  rounding (10 steps of 0.01 do not sum to 0.1 exactly): it took two half
+  steps there, one more step than planned.
 - A run that blows up now stops with `SimulationDiverged` within 100 steps
   (`check_finite_every`), instead of carrying on with NaNs. With `courant`,
   the error raised at once is now `SimulationDiverged` (still a

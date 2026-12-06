@@ -126,6 +126,47 @@ limited). Remaining:
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
 
+## Sources, callbacks and frames, branch `feat/sources` (2026-12-06)
+
+From the missing-features audit §2.1 and §2.3: a way to add to the flow inside a step, and a
+loop for animations.
+- Sources: `Simulation(sources=[...])`, `sim.sources` (a list). Protocol: `source(sim, dt)`
+  returns a dict of changes over the step (`"vorticity"`, `"density"`, `"color"`, arrays that
+  broadcast to the field) or None; all sources see the start-of-step state. Added in `_step`
+  with the buoyancy, before diffusion and advection: no extra Poisson solve (assigning
+  `sim.vorticity` costs one and restarts the time_order=2 history). First order in time, like
+  buoyancy. A source with `impulsive = True` (`Impulse`) that changes the vorticity drops the
+  extrapolation history at the end of its step: otherwise order 2 advects 1.5x too fast for
+  one step after a kick (review finding).
+- `vicflow.sources` (experimental): `Rate` (vic2d `-qf`), `Impulse` (splat; times compared to
+  1e-9 of the simulation's `dt`, the same for every step, so float rounding fires it neither
+  early nor twice, even between steps of different lengths), `Noise` (vic2d `-va`, but white
+  in time: `amplitude * sqrt(dt)`, so the effect does not depend on the step; vic2d's
+  `a * dt` is `amplitude = a sqrt(dt)` at fixed dt; seeded by seed, field and step count,
+  reproducible after load on the same backend/device/dtype), `Suppress` (vic2d `-vr`, exact),
+  `Relax` (towards a target with an optional `where` mask: vic2d `-cr f` is
+  `rate = log(1 + f) / dt`, and edge reinjection). Time windows `[start, end)` with partial
+  overlap per step. Backends: `like()` (no copy for device arrays), `uniform()` (on device).
+- Sources are not saved; the header records their `repr` (a `sources` key, optional in format
+  1: older files lack it); `Simulation.load(..., sources=)`, with a warning when the saved run
+  had some and `sources` is not given (`sources=[]` resumes without them, silently).
+- Callbacks: `run(steps, callback=, every=)`, `run_until(t, callback=, every=)`,
+  `frames(..., callback=, every=)`, on the simulation's step count (a resumed run keeps the
+  schedule). `frames(interval, until=None)`: a generator landing on `k * interval`, yielding
+  `k`, numbered from time 0.
+- Fixed in `run_until`: a remaining time equal to the planned step to within 1e-9 was split
+  into two half steps (10 steps of 0.01 do not sum to 0.1): one step more per frame.
+- Demo (M5, 512x256 channel, bands, three timed vortices, noise, colors fed back along an
+  edge, `courant=1.5`): 2319 steps to t = 3 in 3.5 s; frames in the session scratchpad only.
+- Review (independent agent): Impulse depending on time rounding (early, or twice), the
+  extrapolation across a kick, one noise pattern for two fields with one seed, unclear errors
+  on missing fields, docs promising second order: all fixed, with tests (each checked by
+  mutation).
+- Second review round: an impulse within 1e-11 of the boundary between a short and a long step
+  fired twice (per-step tolerance), and `load(sources=[])` warned: fixed.
+- Tests: 565 + 1 skip on the M5. RTX (CUDA, Triton): full suite before the second-round fixes,
+  564 + 2 skips; after them, `test_sources.py` and `test_save_load.py` (79), the files they touch.
+
 ## Save/resume and blow-up detection, merged into `dev` (2026-12-06)
 
 Plan 1.0 §2.3 and §2.4, decisions D4 (npz + versioned JSON header) and D5 (dedicated error,
