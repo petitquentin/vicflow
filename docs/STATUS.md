@@ -101,6 +101,11 @@ checked in a clean venv on the M5.
 
 ## In progress
 
+Nothing. **Release 0.2.0: released 2026-12-04** (PR #2, tag `v0.2.0` on `main` at `e67f846`,
+published to PyPI by `publish.yml`). 2026-12-06: `pip install "vicflow[torch]==0.2.0"` from PyPI
+checked in a clean Python 3.13 venv on the M5 (torch 2.15.0, MPS): NumPy and torch runs with
+`courant`, a recipe. Record of the release:
+
 **Release 0.2.0** (adaptive time step + presets, without `colorize`), branch `release/0.2.0`:
 version bumped, CHANGELOG entries moved under `[0.2.0]`, dated 2026-12-04. Checked on the M5:
 ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
@@ -115,8 +120,8 @@ installed with `--no-deps` from TestPyPI (dependencies from PyPI) in clean venvs
 torch 2.15.0, 434 tests + 1 skip; RTX Python 3.12, torch 2.14.1+cu126, 433 + 2 skips. README
 badges added afterwards (`e0482fd`, pepy.tech for downloads: shields' pypistats badge was rate
 limited). Remaining:
-1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`. Next: PR `dev` → `main` with `ci-ok`
-   green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
+1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`, PR `dev` → `main`, tag
+   `v0.2.0`, published, `pip install` from PyPI checked.
 
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
@@ -202,6 +207,14 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
 `benchmarks/` the same way, in English, with raw data.
 
 ## Next steps, in order
+
+Audit of missing features, 2026-12-06 (kept outside the repository): vic2d option-by-option
+parity, API gaps before 1.0, art tools. Its main new finding: no way to add sources or forcing
+inside a step. Assigning `sim.vorticity` costs an extra Poisson solve and drops `time_order=2`
+to order 1 for the next step, so per-step forcing (vic2d `-va`, `-vr`, splats, a real-time
+brush) would pay both at every step. A source API (with a run callback and a frame writer;
+frames spaced in time already work with a `run_until` loop) is an additive change: it can come
+in 1.x, when those effects are wanted.
 
 1. **Walls**: done, merged into `dev` (`e043bf6`, `317ae34`, `c64ef64`). Matches vic2d's
    `ellipse` case (energy to 2e-5 over 200 steps, vorticity to the 16-bit precision of the
