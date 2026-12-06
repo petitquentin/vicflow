@@ -26,6 +26,17 @@ class NumpyBackend:
     def to_numpy(self, a) -> np.ndarray:
         return np.array(a, copy=True)
 
+    def like(self, a) -> np.ndarray:
+        """``a`` as an array of this backend, copied only if its type differs."""
+        return np.asarray(a, dtype=self.dtype)
+
+    def uniform(self, shape, seed: int) -> np.ndarray:
+        """Random values in [-1, 1), the same for the same seed."""
+        return np.random.default_rng(seed).uniform(-1.0, 1.0, shape).astype(self.dtype)
+
+    def all_finite(self, arrays) -> list[bool]:
+        return [bool(np.isfinite(a).all()) for a in arrays]
+
     def stack(self, arrays):
         return np.stack(arrays)
 

@@ -11,16 +11,23 @@ Painting functions (``vicflow.scenes``) take a palette or the name of one of
 the palettes listed by :func:`names`. Their colors go from the bottom (or the
 left) of the domain, ``t = 0``, to the top (or the right), ``t = 1``.
 
+:func:`colorize` paints a scalar field (density, vorticity, one color
+channel) with a palette, to render a run that carries a single scalar
+instead of three color channels.
+
 This module is experimental: named palettes may still be adjusted between
 minor versions, which changes the images made with them.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Literal, TypeAlias
 
 import numpy as np
+
+from vicflow.image import _as_numpy
 
 Color: TypeAlias = str | Sequence[float]
 Space = Literal["oklab", "srgb"]
@@ -224,3 +231,87 @@ def get(palette: str | Palette | Sequence[Color]) -> Palette:
         p = Palette(PALETTES[base], name=base)
         return p.reversed() if palette.endswith("_r") else p
     return Palette(palette)
+
+
+# colorize maps values through a table of at least this many colors, linearly
+# interpolated: 8x faster than the exact Oklab blend at 4096^2, within 3e-6 of it
+# on the built-in palettes (the largest error, near black, where sRGB is steepest)
+_TABLE_SIZE = 4096
+
+
+def colorize(
+    field,
+    palette: str | Palette | Sequence[Color],
+    vmin: float | None = None,
+    vmax: float | None = None,
+) -> np.ndarray:
+    """Paint a scalar field with a palette: an RGB color field ``(3, nx, ny)``.
+
+    ``[vmin, vmax]`` maps to the palette's first and last colors; values
+    outside are clipped. A bound left out is the field's minimum (or
+    maximum), which changes from frame to frame: pass both to render a
+    sequence (e.g. ``vmin=-1, vmax=1`` for a density, ``-w, w`` for a
+    vorticity with a diverging palette). A constant field without bounds
+    gets the middle color. Passing ``vmin > vmax`` reverses the palette.
+
+    ``field`` is a NumPy array or a torch tensor (on any device), of any
+    shape; the result has a leading axis of 3 channels, the layout of
+    ``Simulation.color`` and of ``vicflow.image.write_image``. ``palette``
+    is a palette, the name of a built-in one or a list of colors.
+
+    The colors come from a table of the palette (at least 4096 entries,
+    one on each of its colors) interpolated linearly, about 8 times faster
+    than ``palette(t)`` on large fields. On the built-in palettes they are
+    within 1e-5 of it, less than one level of a 16-bit image. A palette
+    whose Oklab blend leaves the sRGB gamut is clipped there, with kinks
+    the table rounds off: up to a few 1e-4, a tenth of an 8-bit level.
+    """
+    f = _as_numpy(field)
+    if np.isnan(f).any():
+        raise ValueError("the field has NaNs")
+    lo = None if vmin is None else float(vmin)
+    hi = None if vmax is None else float(vmax)
+    # a bound left out comes from the field, on the right side of the other
+    # one: a field entirely beyond the given bound gets the end color
+    if lo is None:
+        lo = float(f.min()) if hi is None else min(float(f.min()), hi)
+    if hi is None:
+        hi = float(f.max()) if vmin is None else max(float(f.max()), lo)
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        raise ValueError(f"the color range must be finite, got [{lo}, {hi}]")
+
+    pal = get(palette)
+    k = len(pal)
+    if hi == lo:
+        if vmin is not None and vmax is not None:
+            raise ValueError("vmin and vmax must differ")
+        # constant field, or entirely at or beyond the one bound given
+        end = 0.5 if vmin is None and vmax is None else (0.0 if vmin is not None else 1.0)
+        return np.ascontiguousarray(
+            np.broadcast_to(pal(end)[:, None], (3, f.size)).reshape(3, *f.shape)
+        )
+    if k == 1:
+        return np.ascontiguousarray(
+            np.broadcast_to(pal.colors[0][:, None], (3, f.size)).reshape(3, *f.shape)
+        )
+    # table entries fall on every color of the palette, where its blend has kinks
+    per_color = math.ceil(_TABLE_SIZE / (k - 1))
+    size = (k - 1) * per_color + 1
+    table = pal(np.linspace(0.0, 1.0, size))
+    # in place where possible: the peak is about 7 times the field in float64
+    # (t, i, a temporary, the 3 channels of the result), 9+ before
+    t = np.empty(f.shape)  # an array even for a 0-d field, where subtract gives a scalar
+    np.subtract(f, lo, out=t)
+    t *= (size - 1) / (hi - lo)
+    np.clip(t, 0.0, size - 1, out=t)
+    i = t.astype(np.int64)
+    np.minimum(i, size - 2, out=i)
+    t -= i  # weight of the next table entry
+    out = np.empty((3, *f.shape))
+    tmp = np.empty(f.shape)
+    for c in range(3):
+        np.take(table[c], i, out=out[c, ...])  # [c, ...]: an array even when 0-d
+        np.take(np.diff(table[c]), i, out=tmp)
+        tmp *= t
+        out[c, ...] += tmp
+    return out

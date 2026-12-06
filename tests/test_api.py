@@ -29,6 +29,11 @@ def test_defaults_favour_stability_over_matching_vic2d():
     assert not sim.vic2d_mean_flow
 
 
+def test_the_blow_up_error_is_exported():
+    assert "SimulationDiverged" in vicflow.__all__
+    assert issubclass(vicflow.SimulationDiverged, FloatingPointError)
+
+
 def test_poisson_is_not_part_of_the_top_level_api():
     assert "Poisson" not in vicflow.__all__
     assert not hasattr(vicflow, "Poisson")

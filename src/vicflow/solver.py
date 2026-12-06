@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import shutil
+import uuid
+import warnings
+import zipfile
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -27,6 +35,172 @@ SHORT_STEP = 0.25
 MAX_EXTRAPOLATION = 4.0
 # run_until ends without stepping when less than this fraction of a step remains
 LEFTOVER = 1e-9
+
+
+# save files: an npz archive whose "header" entry is a JSON string
+FILE_FORMAT = "vicflow.Simulation"
+FILE_VERSION = 1
+FILE_ARRAYS = ("vorticity", "density", "color", "u_prev", "v_prev")
+# The parameters a format 1 file holds; the optional ones only with a density
+# or a color. load() reads files through this table, not through the
+# signature of Simulation: when Simulation gains a parameter, a format 1 file
+# must resume with the behaviour it was saved with, so give the new
+# parameter its old behaviour explicitly in _parameters_v1 rather than
+# letting it take its new default.
+PARAMETERS_V1 = (
+    "viscosity",
+    "dt",
+    "buoyancy",
+    "gravity",
+    "freestream",
+    "poisson",
+    "time_order",
+    "vic2d_mean_flow",
+    "limiter",
+    "courant",
+    "check_finite_every",
+)
+OPTIONAL_PARAMETERS_V1 = ("diffusivity", "color_diffusivity")
+# the other sections of a format 1 header and the keys load() reads in them
+HEADER_KEYS_V1 = {
+    "grid": ("nx", "ny", "x_boundary", "y_boundary"),
+    "state": (
+        "time",
+        "step_count",
+        "last_dt",
+        "vmax_prev",
+        "prev_span",
+        "planned_dt",
+        "last_finite_step",
+    ),
+    "saved_from": ("backend", "device", "dtype", "fused_kernel", "use_fused_kernel"),
+}
+
+
+def _parameters_v1(params: dict, path) -> dict:
+    """``Simulation`` arguments from the parameters of a format 1 file."""
+    unknown = set(params) - set(PARAMETERS_V1) - set(OPTIONAL_PARAMETERS_V1)
+    missing = set(PARAMETERS_V1) - set(params)
+    if unknown or missing:
+        raise ValueError(
+            f"{path}: malformed format 1 parameters "
+            f"(unknown: {sorted(unknown)}, missing: {sorted(missing)})"
+        )
+    kwargs = dict(params)
+    kwargs["gravity"] = tuple(params["gravity"])
+    kwargs["freestream"] = tuple(params["freestream"])
+    return kwargs
+
+
+class SimulationDiverged(FloatingPointError):
+    """The simulation blew up: some of its fields are no longer finite.
+
+    ``step`` and ``time`` are where it was found, ``fields`` the names of
+    the fields with NaNs or infinities, and ``last_finite_step`` the last
+    step at which every field was checked finite (``None`` if none was).
+    ``reason`` replaces "not finite" in the message when the fields are
+    finite but the run has blown up all the same (a speed whose square
+    overflows).
+    """
+
+    def __init__(
+        self,
+        step: int,
+        time: float,
+        fields: list[str],
+        last_finite_step: int | None,
+        reason: str | None = None,
+    ) -> None:
+        self.step, self.time, self.fields = step, time, fields
+        self.last_finite_step = last_finite_step
+        self.reason = reason
+        since = "" if last_finite_step is None else f", still finite at step {last_finite_step}"
+        what = reason or f"{', '.join(fields)} not finite"
+        super().__init__(
+            f"the simulation blew up: {what} at step {step} "
+            f"(t = {time:g}{since}). A smaller dt, courant=..., time_order=2 or more "
+            "viscosity usually help; resume from a file saved before it."
+        )
+
+    def __reduce__(self):  # picklable, e.g. raised in a multiprocessing worker
+        args = (self.step, self.time, self.fields, self.last_finite_step, self.reason)
+        return (type(self), args)
+
+
+def _read_file(path) -> tuple[dict, dict]:
+    """The header and the arrays of a save file, checked."""
+    try:
+        with np.load(path, allow_pickle=False) as npz:
+            if "header" not in npz.files:
+                raise ValueError(f"{path} is not a vicflow simulation file (no header)")
+            header = json.loads(npz["header"].item())
+            if not isinstance(header, dict) or header.get("format") != FILE_FORMAT:
+                raise ValueError(f"{path} is not a vicflow simulation file")
+            version = header.get("format_version")
+            if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+                raise ValueError(f"{path}: bad format version {version!r}")
+            if version > FILE_VERSION:
+                raise ValueError(
+                    f"{path} was written by vicflow {header.get('vicflow_version')} in file "
+                    f"format {version}; this version reads format {FILE_VERSION} and older: "
+                    "upgrade vicflow"
+                )
+            arrays = {n: npz[n] for n in FILE_ARRAYS if n in npz.files}
+        for key in ("grid", "parameters", "state", "saved_from"):
+            if not isinstance(header.get(key), dict):
+                raise ValueError(f"{path}: the header has no {key!r}")
+        for key, required in HEADER_KEYS_V1.items():
+            missing = set(required) - set(header[key])
+            if missing or (key == "grid" and set(header[key]) != set(required)):
+                raise ValueError(f"{path}: malformed {key!r} in the header: {header[key]}")
+        if "vorticity" not in arrays:
+            raise ValueError(f"{path}: no vorticity")
+        for name, a in arrays.items():
+            if not np.issubdtype(a.dtype, np.floating):
+                raise ValueError(f"{path}: {name} has dtype {a.dtype}, expected floats")
+    except FileNotFoundError:
+        raise
+    except ValueError as e:
+        if str(path) in str(e):
+            raise
+        raise ValueError(f"{path} is not a readable vicflow simulation file: {e}") from e
+    except (OSError, EOFError, KeyError, TypeError, zipfile.BadZipFile) as e:
+        raise ValueError(
+            f"{path} is not a readable vicflow simulation file (corrupted or truncated?): {e!r}"
+        ) from e
+    return header, arrays
+
+
+def _same_device(device, saved: str) -> bool:
+    """Whether a backend's device is the one a file was saved from ("cuda" is "cuda:0")."""
+    if str(device) == saved:
+        return True
+    try:
+        import torch
+
+        a, b = torch.device(device), torch.device(saved)
+    except (ImportError, RuntimeError):
+        return False
+    return a.type == b.type and (a.index or 0) == (b.index or 0)
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Flush a rename to disk (POSIX; elsewhere, and where unsupported, skipped)."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _check_every(every) -> None:
+    if isinstance(every, bool) or not isinstance(every, (int, np.integer)) or every < 1:
+        raise ValueError(f"every must be a positive number of steps, got {every!r}")
 
 
 def _shape(a) -> tuple[int, ...]:
@@ -120,6 +294,30 @@ class Simulation:
     To replay a vic2d run, pass ``gravity=(0, 1)``, ``vic2d_mean_flow=True``,
     ``time_order=1`` and ``limiter="none"``.
 
+    ``sources`` (also ``sim.sources``, a list that can change between
+    steps) add to the fields during the run: vorticity to stir, dye or
+    heat to inject, a target to relax to. Each is a callable
+    ``source(sim, dt)`` returning the change it makes over the step; see
+    :mod:`vicflow.sources` for the protocol and ready-made ones. Their
+    changes enter the step with the buoyancy, before diffusion and
+    advection: no extra Poisson solve, first order in time.
+
+    ``run`` and ``run_until`` take a ``callback(sim)``, called every
+    ``every`` steps (when ``step_count`` is a multiple of it), e.g. to save
+    a checkpoint or report progress. :meth:`frames` steps to evenly spaced
+    times, for the images of an animation.
+
+    Every ``check_finite_every`` steps (100 by default; ``None`` or 0 turns
+    it off), the fields are checked for NaNs and infinities, which raises
+    :class:`SimulationDiverged` instead of carrying on with a broken flow.
+    Each check reads one value back from the device. With ``courant``, the
+    maximum speed read at every step catches a blow-up at once.
+
+    ``save(path)`` writes the whole state to a file and
+    ``Simulation.load(path)`` resumes from it: on the same backend, device
+    and dtype, ``run(n)`` after a load gives the same result, bit for bit,
+    as running on without saving.
+
     ``vorticity``, ``density`` and ``color`` can be replaced between steps
     (``sim.vorticity = w``): the new field is checked, copied, and the
     velocity is recomputed from it. Changing them in place
@@ -149,6 +347,8 @@ class Simulation:
         vic2d_mean_flow: bool = False,
         limiter: Limiter = "scalars",
         courant: float | None = None,
+        check_finite_every: int | None = 100,
+        sources: Sequence[Callable] = (),
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
@@ -173,6 +373,14 @@ class Simulation:
             raise ValueError(f"dt must be positive, got {dt!r}")
         if courant is not None and not courant > 0:
             raise ValueError(f"courant must be positive, got {courant!r}")
+        if check_finite_every is not None and (
+            isinstance(check_finite_every, bool)
+            or not isinstance(check_finite_every, (int, np.integer))
+            or check_finite_every < 0
+        ):
+            raise ValueError(
+                f"check_finite_every must be a number of steps or None, got {check_finite_every!r}"
+            )
         if time_order not in (1, 2):
             raise ValueError(f"time_order must be 1 or 2, got {time_order!r}")
         for axis, wall in enumerate(grid.walls):
@@ -186,6 +394,9 @@ class Simulation:
         self.time_order = time_order
         self.vic2d_mean_flow = bool(vic2d_mean_flow)
         self.limiter = limiter
+        self.poisson = poisson
+        self.sources = list(sources)
+        self.check_finite_every = int(check_finite_every or 0) or None
         self.backend = get_backend(backend, grid, poisson, dtype, device)
         self._vorticity = self.backend.asarray(vorticity)
         self._density = None if density is None else self.backend.asarray(density)
@@ -208,6 +419,8 @@ class Simulation:
         self._prev_span: float | None = None
         # the last step the adaptive rule chose, for its growth limit
         self._planned_dt: float | None = None
+        # the last step at which every field was checked finite
+        self._last_finite_step: int | None = None
         self._update_velocity()
 
     @property
@@ -276,8 +489,12 @@ class Simulation:
             return self.dt, None
         vmax = self.max_speed()
         if not math.isfinite(vmax):
-            raise FloatingPointError(
-                f"the velocity is not finite at step {self.step_count}: the run blew up"
+            last = self._last_finite_step
+            self.check_finite()  # names the fields that are not finite
+            # finite, but so fast that its square overflows
+            self._last_finite_step = last
+            raise SimulationDiverged(
+                self.step_count, self.time, ["u", "v"], last, reason="the speed overflows"
             )
         limit = self.courant * self.grid.h
         dt = self.dt
@@ -292,6 +509,48 @@ class Simulation:
                 dt = limit / vmax_end
         return dt, vmax
 
+    def _add_sources(self, dt: float, w, rho, color):
+        """The fields at the start of the step plus the changes of the sources.
+
+        Also whether an impulsive source changed the vorticity: a jump the
+        velocity extrapolation must not cross.
+        """
+        fields = {"vorticity": w, "density": rho, "color": color}
+        jump = False
+        changes = [source(self, dt) for source in self.sources]  # all see the same state
+        for source, change in zip(self.sources, changes, strict=True):
+            if change is None:
+                continue
+            if not isinstance(change, dict):
+                raise TypeError(
+                    f"source {source!r} returned {type(change).__name__}, "
+                    "expected a dict of field changes or None"
+                )
+            for name, d in change.items():
+                if name not in fields:
+                    raise ValueError(
+                        f"source {source!r} changes {name!r}; fields are {tuple(fields)}"
+                    )
+                if d is None:
+                    continue
+                f = fields[name]
+                if f is None:
+                    raise ValueError(f"source {source!r} changes the {name}, which this run lacks")
+                d = self.backend.like(d)
+                try:
+                    fits = np.broadcast_shapes(tuple(d.shape), tuple(f.shape)) == tuple(f.shape)
+                except ValueError:
+                    fits = False
+                if not fits:
+                    raise ValueError(
+                        f"source {source!r} changes {name} with shape {tuple(d.shape)}, "
+                        f"which does not fit {tuple(f.shape)}"
+                    )
+                fields[name] = f + d  # new arrays: the previous state may be held
+                if name == "vorticity" and getattr(source, "impulsive", False):
+                    jump = True
+        return fields["vorticity"], fields["density"], fields["color"], jump
+
     def step(self, dt: float | None = None) -> None:
         """Advance by one time step: ``dt`` if given, else the usual one."""
         planned, vmax = self._plan()
@@ -305,6 +564,9 @@ class Simulation:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
         w, rho, color = self._vorticity, self._density, self._color
+        jump = False
+        if self.sources:
+            w, rho, color, jump = self._add_sources(dt, w, rho, color)
         if rho is not None:
             w = w + dt * b.baroclinic(rho, self.buoyancy, self.gravity)
         elif walled:
@@ -340,27 +602,44 @@ class Simulation:
             self._vmax_prev, self._prev_span = vmax, dt
         elif self._prev_span is not None:
             self._prev_span += dt  # the reference is now further back
+        if jump:
+            # the velocity before the jump is no reference for the one after it
+            self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
         self.time += dt
         self.step_count += 1
         self.last_dt = dt
         self._planned_dt = planned
+        every = self.check_finite_every
+        if every and self.step_count % every == 0:
+            self.check_finite()
 
-    def run(self, steps: int) -> None:
+    def run(self, steps: int, *, callback: Callable | None = None, every: int = 1) -> None:
+        """Take ``steps`` steps.
+
+        ``callback(sim)`` is called after each step that brings
+        ``step_count`` to a multiple of ``every``: the count is the
+        simulation's, so a resumed run keeps the same schedule.
+        """
+        _check_every(every)
         for _ in range(steps):
             self.step()
+            if callback is not None and self.step_count % every == 0:
+                callback(self)
 
-    def run_until(self, time: float) -> int:
+    def run_until(self, time: float, *, callback: Callable | None = None, every: int = 1) -> int:
         """Step until ``self.time`` is ``time``; returns the number of steps.
 
         The last steps are shortened to land exactly on ``time``: the last
         one if the remaining time fits in a step, the last two (equal) if it
         fits in two. A remainder below a billionth of a step (rounding) is
         skipped. The adaptive step's growth limit counts from the step it
-        planned, not the shortened one.
+        planned, not the shortened one. ``callback`` and ``every`` are as
+        in :meth:`run`.
         """
         if not math.isfinite(time):
             raise ValueError(f"time must be finite, got {time!r}")
+        _check_every(every)
         steps = 0
         while self.time < time:
             planned, vmax = self._plan()
@@ -368,7 +647,9 @@ class Simulation:
             if remaining <= LEFTOVER * planned:
                 self.time = float(time)
                 break
-            if remaining <= planned:
+            if remaining <= planned * (1 + LEFTOVER):
+                # one step, even when rounding of the time makes it a hair
+                # longer than planned (10 steps of 0.01 do not sum to 0.1)
                 dt = remaining
             elif remaining < 2 * planned:
                 dt = remaining / 2
@@ -378,7 +659,276 @@ class Simulation:
             if dt == remaining:
                 self.time = float(time)  # no rounding left over
             steps += 1
+            if callback is not None and self.step_count % every == 0:
+                callback(self)
         return steps
+
+    def frames(
+        self,
+        interval: float,
+        until: float | None = None,
+        *,
+        callback: Callable | None = None,
+        every: int = 1,
+    ) -> Iterator[int]:
+        """Step to the times ``k * interval``, yielding ``k`` at each one.
+
+        For the images of an animation, evenly spaced in time whatever the
+        steps (``courant`` included)::
+
+            for k in sim.frames(0.05, until=3.0):
+                write_image(f"frame{k:04d}.png", sim.color)
+
+        The first frame is the first multiple of ``interval`` at or after the
+        current time (frame 0 for a new run); with ``until``, the last is at
+        or before it, otherwise it goes on until the loop stops. The numbers
+        count from time 0, so a run resumed from a file at a frame's time
+        goes on with the next numbers (yielding that frame again first).
+        ``callback`` and ``every`` are as in :meth:`run` (e.g. a checkpoint
+        every 1000 steps).
+        """
+        if not (math.isfinite(interval) and interval > 0):
+            raise ValueError(f"interval must be positive, got {interval!r}")
+        if until is not None and not math.isfinite(until):
+            raise ValueError(f"until must be finite, got {until!r}")
+        # the current time counts as frame k when within rounding of k * interval
+        k = math.ceil(self.time / interval - 1e-9)
+        while until is None or k * interval <= until + 1e-9 * interval:
+            self.run_until(k * interval, callback=callback, every=every)
+            yield k
+            k += 1
+
+    def _fields(self) -> dict:
+        """The state arrays, by name (the velocity is derived from the vorticity)."""
+        fields = {"vorticity": self._vorticity}
+        if self._density is not None:
+            fields["density"] = self._density
+        if self._color is not None:
+            fields["color"] = self._color
+        return fields
+
+    def check_finite(self) -> None:
+        """Raise :class:`SimulationDiverged` if a field has NaNs or infinities.
+
+        Runs every ``check_finite_every`` steps on its own; reads the result
+        back from the device once.
+        """
+        fields = {**self._fields(), "u": self._u, "v": self._v}
+        finite = self.backend.all_finite(list(fields.values()))
+        bad = [name for name, ok in zip(fields, finite, strict=True) if not ok]
+        if bad:
+            raise SimulationDiverged(self.step_count, self.time, bad, self._last_finite_step)
+        self._last_finite_step = self.step_count
+
+    def save(self, path: str | os.PathLike) -> None:
+        """Write the whole state of the simulation to ``path`` (an ``.npz`` file).
+
+        The file holds the grid, every parameter, the fields in the
+        simulation's dtype, the time, the step count and what the next steps
+        depend on (the previous velocity with ``time_order=2``, the
+        adaptive step's history with ``courant``), and where it ran
+        (backend, device, dtype, fused kernel, library versions).
+        :meth:`load` resumes from it. The velocity is not stored: it is
+        recomputed from the vorticity.
+
+        The file is written next to ``path`` under a temporary name, flushed
+        to disk, then renamed over ``path``: an interrupted save (an error,
+        Ctrl-C, a crash) leaves the earlier file at ``path`` intact. A state
+        with NaNs or infinities is not saved (:class:`SimulationDiverged`), so
+        that it cannot overwrite a good one.
+        """
+        self.check_finite()
+        from . import __version__
+
+        g, b = self.grid, self.backend
+        params = {
+            "viscosity": float(self.viscosity),
+            "dt": float(self.dt),
+            "buoyancy": float(self.buoyancy),
+            "gravity": [float(c) for c in self.gravity],
+            "freestream": [float(c) for c in self.freestream],
+            "poisson": str(self.poisson),
+            "time_order": int(self.time_order),
+            "vic2d_mean_flow": bool(self.vic2d_mean_flow),
+            "limiter": str(self.limiter),
+            "courant": None if self.courant is None else float(self.courant),
+            "check_finite_every": self.check_finite_every and int(self.check_finite_every),
+        }
+        if self._density is not None:
+            params["diffusivity"] = float(self.diffusivity)
+        if self._color is not None:
+            params["color_diffusivity"] = float(self.color_diffusivity)
+
+        def number(x):
+            return None if x is None else float(x)
+
+        saved_from = {
+            "backend": b.name,
+            "device": str(b.device),
+            "dtype": str(b.dtype).removeprefix("torch."),
+            "fused_kernel": getattr(b, "fused_kernel_name", None),
+            "use_fused_kernel": bool(getattr(b, "use_fused_kernel", False)),
+            "numpy": np.__version__,
+        }
+        if b.name == "torch":
+            import torch
+
+            saved_from["torch"] = torch.__version__
+        header = {
+            "format": FILE_FORMAT,
+            "format_version": FILE_VERSION,
+            "vicflow_version": __version__,
+            "grid": {
+                "nx": int(g.nx),
+                "ny": int(g.ny),
+                "x_boundary": g.x_boundary,
+                "y_boundary": g.y_boundary,
+            },
+            "parameters": params,
+            "state": {
+                "time": float(self.time),
+                "step_count": int(self.step_count),
+                "last_dt": number(self.last_dt),
+                "vmax_prev": number(self._vmax_prev),
+                "prev_span": number(self._prev_span),
+                "planned_dt": number(self._planned_dt),
+                "last_finite_step": self._last_finite_step,
+            },
+            "saved_from": saved_from,
+            # a record only: sources are code, given again to load()
+            "sources": [repr(source) for source in self.sources],
+        }
+        arrays = dict(self._fields())
+        if self._u_prev is not None:
+            arrays["u_prev"], arrays["v_prev"] = self._u_prev, self._v_prev
+        path = Path(path)
+        if path.is_symlink():
+            path = path.resolve()  # replace the file it points to, not the link
+        # a name of our own (two saves to one path must not share it), created
+        # exclusively (never through an existing file or link)
+        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with open(tmp, "xb") as out:
+                # the archive np.savez writes, one field at a time: a single
+                # field is copied back from the device at once, not all of them
+                with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+                    with zf.open("header.npy", "w", force_zip64=True) as f:
+                        np.lib.format.write_array(f, np.array(json.dumps(header)))
+                    for name, a in arrays.items():
+                        with zf.open(f"{name}.npy", "w", force_zip64=True) as f:
+                            np.lib.format.write_array(f, b.to_numpy(a), allow_pickle=False)
+                out.flush()
+                os.fsync(out.fileno())  # on disk before it replaces the old file
+            if path.exists():
+                shutil.copymode(path, tmp)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        _fsync_directory(path.parent)
+
+    @classmethod
+    def load(
+        cls,
+        path: str | os.PathLike,
+        *,
+        backend: BackendName | None = None,
+        device: str | None = None,
+        dtype: np.dtype | type | None = None,
+        sources: Sequence[Callable] | None = None,
+    ) -> Simulation:
+        """Resume a simulation from a file written by :meth:`save`.
+
+        ``sources`` are those of the resumed run: they are not saved (the
+        file only records their ``repr``), so pass them again; a warning
+        says so when the saved run had some and ``sources`` is not given
+        (``sources=[]`` resumes without them, on purpose).
+
+        By default it resumes where it was saved: the same backend and, on
+        that backend, the same dtype, device and choice of fused kernel.
+        There the run continues bit for bit as if it had not stopped (with
+        the same versions of vicflow, NumPy and PyTorch). ``backend``,
+        ``device`` and ``dtype`` move it elsewhere, within the rounding of
+        the dtype. If the saved device does not exist here, or the fused
+        kernel's availability differs, it resumes anyway, with a warning that
+        the run is no longer bit for bit.
+        """
+        header, arrays = _read_file(path)
+        saved = header["saved_from"]
+        saved_sources = header.get("sources") or []
+        if saved_sources and sources is None:
+            warnings.warn(
+                f"{path} was saved from a run with sources ({', '.join(map(str, saved_sources))}): "
+                "they are not saved; pass them again with load(..., sources=[...])",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        same_backend = backend is None or backend == saved["backend"]
+        if backend is None:
+            backend = saved["backend"]
+        if same_backend and dtype is None:
+            dtype = saved["dtype"]
+        if same_backend and device is None and backend == "torch":
+            from .backends.torch_backend import device_available
+
+            if device_available(saved["device"]):
+                device = saved["device"]
+            else:
+                warnings.warn(
+                    f"{path} was saved on {saved['device']}, which this machine lacks: "
+                    "resuming on another device, not bit for bit",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+        try:
+            grid = Grid(**header["grid"])
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"{path}: bad grid in the header: {e}") from e
+        for name, a in arrays.items():
+            ok = (
+                a.ndim == 3 and len(a) > 0 and a.shape[1:] == grid.shape
+                if name == "color"
+                else a.shape == grid.shape
+            )
+            if not ok:
+                raise ValueError(f"{path}: {name} has shape {a.shape}, grid is {grid.shape}")
+        params = _parameters_v1(header["parameters"], path)
+        if "density" not in arrays:  # the constructor rejects them without a density
+            del params["buoyancy"], params["gravity"]
+        sim = cls(
+            grid,
+            arrays["vorticity"],
+            density=arrays.get("density"),
+            color=arrays.get("color"),
+            backend=backend,
+            device=device,
+            dtype=dtype,
+            sources=sources or (),
+            **params,
+        )
+        b = sim.backend
+        if same_backend and _same_device(b.device, saved["device"]):
+            here = getattr(b, "fused_kernel_name", None)
+            if saved["fused_kernel"] and not saved["use_fused_kernel"]:
+                b.use_fused_kernel = False  # turned off by hand: keep it off
+            elif here != saved["fused_kernel"]:
+                warnings.warn(
+                    f"{path} ran with fused kernel {saved['fused_kernel']}, this machine has "
+                    f"{here}: resuming, not bit for bit",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+        state = header["state"]
+        sim.time = state["time"]
+        sim.step_count = state["step_count"]
+        sim.last_dt = state["last_dt"]
+        sim._vmax_prev = state["vmax_prev"]
+        sim._prev_span = state["prev_span"]
+        sim._planned_dt = state["planned_dt"]
+        sim._last_finite_step = state["last_finite_step"]
+        if "u_prev" in arrays:
+            sim._u_prev = b.asarray(arrays["u_prev"])
+            sim._v_prev = b.asarray(arrays["v_prev"])
+        return sim
 
     def to_numpy(self, array) -> np.ndarray:
         """A NumPy copy of one of the simulation's arrays (e.g. ``sim.vorticity``)."""

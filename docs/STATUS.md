@@ -1,6 +1,6 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-03. Update this file at the end of every work session:
+*Last updated: 2026-12-06. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
@@ -101,6 +101,11 @@ checked in a clean venv on the M5.
 
 ## In progress
 
+Nothing. **Release 0.2.0: released 2026-12-04** (PR #2, tag `v0.2.0` on `main` at `e67f846`,
+published to PyPI by `publish.yml`). 2026-12-06: `pip install "vicflow[torch]==0.2.0"` from PyPI
+checked in a clean Python 3.13 venv on the M5 (torch 2.15.0, MPS): NumPy and torch runs with
+`courant`, a recipe. Record of the release:
+
 **Release 0.2.0** (adaptive time step + presets, without `colorize`), branch `release/0.2.0`:
 version bumped, CHANGELOG entries moved under `[0.2.0]`, dated 2026-12-04. Checked on the M5:
 ruff, `uv lock --check`, 434 tests + 1 skip (matplotlib absent), same from the built wheel in a
@@ -115,11 +120,118 @@ installed with `--no-deps` from TestPyPI (dependencies from PyPI) in clean venvs
 torch 2.15.0, 434 tests + 1 skip; RTX Python 3.12, torch 2.14.1+cu126, 433 + 2 skips. README
 badges added afterwards (`e0482fd`, pepy.tech for downloads: shields' pypistats badge was rate
 limited). Remaining:
-1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`. Next: PR `dev` → `main` with `ci-ok`
-   green, tag `v0.2.0` on `main`, approve the `pypi` environment, check `pip install` from PyPI.
+1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`, PR `dev` → `main`, tag
+   `v0.2.0`, published, `pip install` from PyPI checked.
 
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
+
+## Sources, callbacks and frames, merged into `dev` (2026-12-06)
+
+From the missing-features audit §2.1 and §2.3: a way to add to the flow inside a step, and a
+loop for animations.
+- Sources: `Simulation(sources=[...])`, `sim.sources` (a list). Protocol: `source(sim, dt)`
+  returns a dict of changes over the step (`"vorticity"`, `"density"`, `"color"`, arrays that
+  broadcast to the field) or None; all sources see the start-of-step state. Added in `_step`
+  with the buoyancy, before diffusion and advection: no extra Poisson solve (assigning
+  `sim.vorticity` costs one and restarts the time_order=2 history). First order in time, like
+  buoyancy. A source with `impulsive = True` (`Impulse`) that changes the vorticity drops the
+  extrapolation history at the end of its step: otherwise order 2 advects 1.5x too fast for
+  one step after a kick (review finding).
+- `vicflow.sources` (experimental): `Rate` (vic2d `-qf`), `Impulse` (splat; times compared to
+  1e-9 of the simulation's `dt`, the same for every step, so float rounding fires it neither
+  early nor twice, even between steps of different lengths), `Noise` (vic2d `-va`, but white
+  in time: `amplitude * sqrt(dt)`, so the effect does not depend on the step; vic2d's
+  `a * dt` is `amplitude = a sqrt(dt)` at fixed dt; seeded by seed, field and step count,
+  reproducible after load on the same backend/device/dtype), `Suppress` (vic2d `-vr`, exact),
+  `Relax` (towards a target with an optional `where` mask: vic2d `-cr f` is
+  `rate = log(1 + f) / dt`, and edge reinjection). Time windows `[start, end)` with partial
+  overlap per step. Backends: `like()` (no copy for device arrays), `uniform()` (on device).
+- Sources are not saved; the header records their `repr` (a `sources` key, optional in format
+  1: older files lack it); `Simulation.load(..., sources=)`, with a warning when the saved run
+  had some and `sources` is not given (`sources=[]` resumes without them, silently).
+- Callbacks: `run(steps, callback=, every=)`, `run_until(t, callback=, every=)`,
+  `frames(..., callback=, every=)`, on the simulation's step count (a resumed run keeps the
+  schedule). `frames(interval, until=None)`: a generator landing on `k * interval`, yielding
+  `k`, numbered from time 0.
+- Fixed in `run_until`: a remaining time equal to the planned step to within 1e-9 was split
+  into two half steps (10 steps of 0.01 do not sum to 0.1): one step more per frame.
+- Demo (M5, 512x256 channel, bands, three timed vortices, noise, colors fed back along an
+  edge, `courant=1.5`): 2319 steps to t = 3 in 3.5 s; frames in the session scratchpad only.
+- Review (independent agent): Impulse depending on time rounding (early, or twice), the
+  extrapolation across a kick, one noise pattern for two fields with one seed, unclear errors
+  on missing fields, docs promising second order: all fixed, with tests (each checked by
+  mutation).
+- Second review round: an impulse within 1e-11 of the boundary between a short and a long step
+  fired twice (per-step tolerance), and `load(sources=[])` warned: fixed.
+- Tests: 565 + 1 skip on the M5. RTX (CUDA, Triton): full suite before the second-round fixes,
+  564 + 2 skips; after them, `test_sources.py` and `test_save_load.py` (79), the files they touch.
+
+## Save/resume and blow-up detection, merged into `dev` (2026-12-06)
+
+Plan 1.0 §2.3 and §2.4, decisions D4 (npz + versioned JSON header) and D5 (dedicated error,
+checked every N steps, can be turned off), as recommended there.
+- `Simulation.save(path)` / `Simulation.load(path, backend=, device=, dtype=)`. File: an npz
+  (written like `np.savez`, one field copied back from the device at a time) with a `header`
+  entry, a JSON string: format `vicflow.Simulation`, `format_version` 1, grid, parameters, state
+  (time, step count, `last_dt`, the adaptive step's `vmax_prev` / `prev_span` / `planned_dt`,
+  `last_finite_step`), `saved_from` (backend, device, dtype, fused kernel and whether it was
+  used, NumPy/torch versions). Arrays: vorticity, density, color, `u_prev`/`v_prev` with
+  `time_order=2`; the velocity is recomputed on load (same bits). `poisson` is now kept on the
+  simulation (`sim.poisson`) to be saved.
+- Resuming is bit for bit on the same backend, device, dtype and kernel (tested on NumPy, MPS
+  and CUDA, including a run ending on a short `run_until` step, a Courant-bound accelerating
+  flow, a flow slowed 10x so the step grows at its 1.4x limit, freestream + vic2d mean flow).
+  Each restored piece of state is caught by a test when left out (mutation). By default `load`
+  resumes on the saved device and keeps a kernel turned off by hand; a missing device or a
+  different kernel availability resumes with a `RuntimeWarning`.
+- Compatibility: `load` reads parameters through a format 1 table (`PARAMETERS_V1`,
+  `_parameters_v1`), not through `Simulation`'s signature. When `Simulation` gains a
+  parameter, give it its old behaviour there for format 1 files. `tests/data/
+  simulation-format-1.npz` (11 KB, written once) must keep loading: its test checks the format
+  (fields, parameters, state), not the physics, so numerics may change.
+- Saves: temporary file with a unique name, opened exclusively, fsynced, renamed over the
+  target (mode kept, symlinks followed), directory fsynced; a non-finite state is refused.
+  Malformed, truncated or foreign files raise `ValueError`.
+- `SimulationDiverged(FloatingPointError)`, exported: `step`, `time`, `fields`,
+  `last_finite_step`, `reason` (picklable). `check_finite_every=100` (None or 0: off);
+  `check_finite()` by hand; one device sync per check (backends' `all_finite` stacks the
+  flags): 1.4 ms at 1024x512 and 3.2 ms at 2048x1024 on the M5 with density + RGB, under 0.3 %
+  of the step time every 100 steps. With `courant`, the speed read every step catches a
+  blow-up at once; a speed whose square overflows is reported as such.
+- Review (independent agent, three rounds): device and kernel not restored (resume silently not
+  bit for bit), exception not picklable, format tied to the constructor, colliding temporary
+  names, no fsync, uneven errors on bad files, then malformed headers and a contradictory
+  overflow message: all fixed, with tests.
+- Tests: 535 + 1 skip on the M5; 534 + 2 skips on the RTX (CUDA, Triton; 6.8 min, its GPU shared).
+
+## Colorize and image resampling, merged into `dev` in `25103bb` (2026-12-06)
+
+From the missing-features audit (art tools, small and visible):
+- `palettes.colorize(field, palette, vmin, vmax)`: a scalar field painted with a palette,
+  `(3, *shape)`. A table of at least 4096 colors, one entry on each palette color, linearly
+  interpolated: 0.30 s at 4096² against 2.60 s for the exact Oklab blend, within 3e-6 on the
+  built-in palettes (worst: `neon`, near black), a few 1e-4 for user palettes whose Oklab blend
+  leaves the sRGB gamut. One bound alone takes the other from the field, on its side (a field
+  beyond it gets the end color, never a reversed palette). Peak memory 7× the field.
+- `image.resample(field, grid)`, and `grid=` on `read_image` / `read_color`: any image size to
+  the grid's nodes, stretched. Periodic axes: sample k at k/s of the period, wrapped; walled
+  axes: first and last samples on the walls; so a field on the grid comes back unchanged.
+  Tent weights as wide as the larger spacing: linear interpolation up, averaging down (no
+  moiré), never outside the image's range. Warns when a periodic axis gets n + 1 samples (a
+  vic2d image, whose last sample repeats the first). Rejects NaN/inf. `read_image` keeps the
+  pixels in integers until the end and resamples before scaling: peak ≈ the float64 result
+  (was 3.7×), and it now closes the file (pypng's `filename=` never did).
+- Not done, on purpose: vic2d's edge color reinjection (`overlay_color_tb/lr`) is dead code
+  there (no option sets it); `-cint` waits for a frame writer. vic2d does *not* resample
+  images (its `read_png` rejects other sizes), contrary to the first version of the audit.
+- Review (independent agent, two rounds): one-sided bounds reversed the palette, vic2d n + 1
+  images were silently stretched, ~21 GB to read a 16000² photo, a wrong accuracy claim, 9×
+  memory in `colorize`, NaN spreading through zero weights, torch tensors on GPU rejected by
+  `resample` and its output aliasing the input, then a 0-d regression: all fixed, with tests.
+- Tests: 485 + 1 skip on the M5. RTX: full suite before the review fixes, 473 + 2 skips; after
+  them, only `test_image.py` and `test_palettes.py` (96 + 1 skip), the files the fixes touch,
+  because another job held the GPU at 99 %.
 
 ## Presets, merged into `dev` in `fa7a076`
 
@@ -202,6 +314,14 @@ server** (list in that README) before quoting it anywhere. Keep future benchmark
 `benchmarks/` the same way, in English, with raw data.
 
 ## Next steps, in order
+
+Audit of missing features, 2026-12-06 (kept outside the repository): vic2d option-by-option
+parity, API gaps before 1.0, art tools. Its main new finding: no way to add sources or forcing
+inside a step. Assigning `sim.vorticity` costs an extra Poisson solve and drops `time_order=2`
+to order 1 for the next step, so per-step forcing (vic2d `-va`, `-vr`, splats, a real-time
+brush) would pay both at every step. A source API (with a run callback and a frame writer;
+frames spaced in time already work with a `run_until` loop) is an additive change: it can come
+in 1.x, when those effects are wanted.
 
 1. **Walls**: done, merged into `dev` (`e043bf6`, `317ae34`, `c64ef64`). Matches vic2d's
    `ellipse` case (energy to 2e-5 over 200 steps, vorticity to the 16-bit precision of the

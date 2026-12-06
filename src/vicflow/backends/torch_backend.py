@@ -45,6 +45,21 @@ def default_device() -> torch.device:
     return torch.device("cpu")
 
 
+def device_available(device) -> bool:
+    """Whether this machine has ``device`` (e.g. ``"cuda:1"``, ``"mps"``)."""
+    try:
+        d = torch.device(device)
+    except RuntimeError:
+        return False
+    if d.type == "cpu":
+        return True
+    if d.type == "cuda":
+        return torch.cuda.is_available() and (d.index or 0) < torch.cuda.device_count()
+    if d.type == "mps":
+        return torch.backends.mps.is_available()
+    return False
+
+
 def as_torch_dtype(dtype) -> torch.dtype:
     """float32 (default) or float64, given as a NumPy or a torch dtype."""
     if dtype is None:
@@ -265,6 +280,34 @@ class TorchBackend:
 
     def to_numpy(self, a: torch.Tensor) -> np.ndarray:
         return a.detach().to("cpu", copy=True).numpy()
+
+    def like(self, a) -> torch.Tensor:
+        """``a`` as a tensor of this backend, copied only if its type or device differs."""
+        if (
+            isinstance(a, torch.Tensor)
+            and a.dtype == self.dtype
+            and a.device.type == self.device.type
+            and (a.device.index or 0) == self._device_index()
+        ):
+            return a
+        return self.asarray(a)
+
+    def _device_index(self) -> int:
+        """The index of this backend's device ("cuda" is the current CUDA device)."""
+        if self.device.index is not None:
+            return self.device.index
+        return torch.cuda.current_device() if self.device.type == "cuda" else 0
+
+    def uniform(self, shape, seed: int) -> torch.Tensor:
+        """Random values in [-1, 1), drawn on the device, the same for the same seed."""
+        g = torch.Generator(device=self.device)
+        g.manual_seed(seed)
+        r = torch.rand(tuple(shape), generator=g, device=self.device, dtype=self.dtype)
+        return 2 * r - 1
+
+    def all_finite(self, arrays) -> list[bool]:
+        """Whether each array is free of NaNs and infinities: one device sync for all."""
+        return torch.stack([torch.isfinite(a).all() for a in arrays]).tolist()
 
     def stack(self, arrays) -> torch.Tensor:
         return torch.stack(arrays)

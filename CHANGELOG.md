@@ -7,6 +7,67 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+Long runs and live effects: saving and resuming, blow-up detection, sources
+added during a run, callbacks and evenly spaced frames, plus `colorize` and
+images of any size. A run that blows up now stops with an error.
+
+### Added
+- `Simulation.save(path)` and `Simulation.load(path, backend=, device=,
+  dtype=)`: the whole state in an `.npz` file with a versioned JSON header.
+  By default a file resumes where it ran (backend, device, dtype, fused
+  kernel), and continues there bit for bit. Saves are atomic (written under
+  a temporary name, flushed to disk, then renamed) and refuse a state that
+  is not finite. Later versions read the files of earlier ones.
+- `vicflow.SimulationDiverged` (a `FloatingPointError`): raised when a field
+  has NaNs or infinities, with the step, the time, the fields and the last
+  step known to be finite. `Simulation(check_finite_every=100)` sets how often
+  the fields are checked (`None` turns it off); `Simulation.check_finite()`
+  checks them at once.
+- Sources: `Simulation(sources=[...])` and `sim.sources`, callables
+  `source(sim, dt)` returning the change they make to the vorticity, density
+  or color over a step. They enter the step with the buoyancy (first order
+  in time, no extra Poisson solve); after an `impulsive` change of the
+  vorticity, the next step does not extrapolate the velocity across it.
+  `vicflow.sources` (experimental) has `Rate`, `Impulse`, `Noise`, `Suppress`
+  and `Relax`, covering vic2d's `-qf`, `-va` (without its `-vas` ramp), `-vr`
+  and `-cr`. Sources are not saved; `Simulation.load(path, sources=[...])`
+  takes them again, and the file records their `repr`.
+- `run(steps, callback=, every=)` and `run_until(time, callback=, every=)`
+  call `callback(sim)` when the step count reaches a multiple of `every`.
+- `Simulation.frames(interval, until=None, callback=, every=)` steps to every
+  multiple of `interval` and yields its number: images evenly spaced in time,
+  numbered from time 0 (a resumed run goes on with the next numbers).
+- `palettes.colorize(field, palette, vmin, vmax)` paints a scalar field
+  (density, vorticity) with a palette, as an RGB field ready for
+  `write_image`. Experimental, like the rest of `vicflow.palettes`.
+- `image.resample(field, grid)` resamples a field or an image of any size to
+  the nodes of a grid, and `read_image` / `read_color` take `grid=` to do it
+  on reading: a photo or a painting can start a run without being resized
+  first. Linear interpolation when enlarging, an average when shrinking (no
+  moiré), never outside the range of the image.
+
+### Changed
+
+- `run_until` takes a single step when the time left is a step to within
+  rounding (10 steps of 0.01 do not sum to 0.1 exactly): it took two half
+  steps there, one more step than planned.
+- A run that blows up now stops with `SimulationDiverged` within 100 steps
+  (`check_finite_every`), instead of carrying on with NaNs. With `courant`,
+  the error raised at once is now `SimulationDiverged` (still a
+  `FloatingPointError`).
+- `read_image` and `read_color` keep the pixels in their integer type until
+  the end: reading a PNG peaks at about the size of the float64 result,
+  instead of 3.7 times that.
+- `write_image` keeps float64 torch tensors in float64 (they were converted
+  to float32 first).
+
+### Fixed
+
+- `read_image` and `read_color` close the PNG file (it was left to the
+  garbage collector, with a `ResourceWarning`).
+
 ## [0.2.0] - 2026-12-04
 
 Adaptive time step and experimental presets (palettes, scene building
@@ -94,6 +155,7 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0
