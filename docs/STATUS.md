@@ -126,7 +126,7 @@ limited). Remaining:
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
 
-## Colorize and image resampling, branch `feat/colorize-resample` (2026-12-06)
+## Colorize and image resampling, merged into `dev` in `25103bb` (2026-12-06)
 
 From the missing-features audit (art tools, small and visible):
 - `palettes.colorize(field, palette, vmin, vmax)`: a scalar field painted with a palette,
