@@ -9,6 +9,18 @@ change the API or the default results.
 
 ### Added
 
+- `Simulation.save(path)` and `Simulation.load(path, backend=, device=,
+  dtype=)`: the whole state in an `.npz` file with a versioned JSON header.
+  By default a file resumes where it ran (backend, device, dtype, fused
+  kernel), and continues there bit for bit. Saves are atomic (written under
+  a temporary name, flushed to disk, then renamed) and refuse a state that
+  is not finite. Later versions read the files of earlier ones.
+- `vicflow.SimulationDiverged` (a `FloatingPointError`): raised when a field
+  has NaNs or infinities, with the step, the time, the fields and the last
+  step known to be finite. `Simulation(check_finite_every=100)` sets how often
+  the fields are checked (`None` turns it off); `Simulation.check_finite()`
+  checks them at once.
+
 - `palettes.colorize(field, palette, vmin, vmax)` paints a scalar field
   (density, vorticity) with a palette, as an RGB field ready for
   `write_image`. Experimental, like the rest of `vicflow.palettes`.
@@ -20,6 +32,10 @@ change the API or the default results.
 
 ### Changed
 
+- A run that blows up now stops with `SimulationDiverged` within 100 steps
+  (`check_finite_every`), instead of carrying on with NaNs. With `courant`,
+  the error raised at once is now `SimulationDiverged` (still a
+  `FloatingPointError`).
 - `read_image` and `read_color` keep the pixels in their integer type until
   the end: reading a PNG peaks at about the size of the float64 result,
   instead of 3.7 times that.

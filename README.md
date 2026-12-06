@@ -144,6 +144,37 @@ for frame in range(1, 101):
 print(sim.step_count, sim.last_dt)
 ```
 
+## Long runs: saving, resuming, blow-ups
+
+`sim.save(path)` writes the whole state to a file (NumPy's `.npz`, with a
+JSON header: grid, parameters, time, fields), and `Simulation.load(path)`
+resumes from it, by default where it ran: same backend, device, dtype and
+fused kernel. There the resumed run is bit for bit the one that would have
+carried on (with the same versions of vicflow, NumPy and PyTorch);
+`backend=`, `device=` and `dtype=` move it elsewhere (a GPU run finished on
+the CPU, say), and a warning says so when the saved device or kernel is
+missing. A save is written under a temporary name, flushed to disk and then
+renamed, so a crash mid-save leaves the previous file whole. Files of a
+version of vicflow load in all later ones:
+
+```python
+for frame in range(1, 1001):
+    sim.run_until(0.01 * frame)
+    write_image(f"frame{frame:04d}.png", sim.color, bits=16)
+    if frame % 50 == 0:
+        sim.save("checkpoint.npz")
+
+sim = Simulation.load("checkpoint.npz")  # later, or on another machine
+```
+
+A run that blows up stops with `vicflow.SimulationDiverged` (a
+`FloatingPointError`), which names the fields with NaNs or infinities, the
+step, and the last step at which all was finite. The fields are checked
+every 100 steps (`check_finite_every=`; `None` turns it off), at the cost of
+one read back from the GPU per check; with `courant`, a blow-up is caught at
+the next step. `save` refuses a state that is not finite, so it never overwrites a
+good checkpoint with a broken one.
+
 ## Scenes, palettes and recipes
 
 *Experimental: these modules may still change between minor versions, and
@@ -234,7 +265,9 @@ large time steps and it can blow up next to walls.
 
 ## Public API
 
-`Grid`, `Simulation` and the `vicflow.image` module; `vicflow.scenes`,
+`Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
+(the file format of `Simulation.save` included: later versions read the
+files of earlier ones); `vicflow.scenes`,
 `vicflow.palettes` and `vicflow.recipes` are public but experimental. The other modules
 (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
 may change between versions.
