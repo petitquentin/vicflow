@@ -7,8 +7,24 @@ change the API or the default results.
 
 ## [Unreleased]
 
-### Added
+## [0.3.0] - 2026-12-06
 
+Long runs and live effects: saving and resuming, blow-up detection, sources
+added during a run, callbacks and evenly spaced frames, plus `colorize` and
+images of any size. A run that blows up now stops with an error.
+
+### Added
+- `Simulation.save(path)` and `Simulation.load(path, backend=, device=,
+  dtype=)`: the whole state in an `.npz` file with a versioned JSON header.
+  By default a file resumes where it ran (backend, device, dtype, fused
+  kernel), and continues there bit for bit. Saves are atomic (written under
+  a temporary name, flushed to disk, then renamed) and refuse a state that
+  is not finite. Later versions read the files of earlier ones.
+- `vicflow.SimulationDiverged` (a `FloatingPointError`): raised when a field
+  has NaNs or infinities, with the step, the time, the fields and the last
+  step known to be finite. `Simulation(check_finite_every=100)` sets how often
+  the fields are checked (`None` turns it off); `Simulation.check_finite()`
+  checks them at once.
 - Sources: `Simulation(sources=[...])` and `sim.sources`, callables
   `source(sim, dt)` returning the change they make to the vorticity, density
   or color over a step. They enter the step with the buoyancy (first order
@@ -21,21 +37,8 @@ change the API or the default results.
 - `run(steps, callback=, every=)` and `run_until(time, callback=, every=)`
   call `callback(sim)` when the step count reaches a multiple of `every`.
 - `Simulation.frames(interval, until=None, callback=, every=)` steps to every
-  multiple of `interval` and yields its number: images evenly spaced in time, numbered
-  from time 0 (a resumed run goes on with the next numbers).
-
-- `Simulation.save(path)` and `Simulation.load(path, backend=, device=,
-  dtype=)`: the whole state in an `.npz` file with a versioned JSON header.
-  By default a file resumes where it ran (backend, device, dtype, fused
-  kernel), and continues there bit for bit. Saves are atomic (written under
-  a temporary name, flushed to disk, then renamed) and refuse a state that
-  is not finite. Later versions read the files of earlier ones.
-- `vicflow.SimulationDiverged` (a `FloatingPointError`): raised when a field
-  has NaNs or infinities, with the step, the time, the fields and the last
-  step known to be finite. `Simulation(check_finite_every=100)` sets how often
-  the fields are checked (`None` turns it off); `Simulation.check_finite()`
-  checks them at once.
-
+  multiple of `interval` and yields its number: images evenly spaced in time,
+  numbered from time 0 (a resumed run goes on with the next numbers).
 - `palettes.colorize(field, palette, vmin, vmax)` paints a scalar field
   (density, vorticity) with a palette, as an RGB field ready for
   `write_image`. Experimental, like the rest of `vicflow.palettes`.
@@ -152,6 +155,7 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0

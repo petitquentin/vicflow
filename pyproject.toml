@@ -1,6 +1,6 @@
 [project]
 name = "vicflow"
-version = "0.2.0"
+version = "0.3.0"
 description = "GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
 readme = "README.md"
 license = "GPL-3.0-or-later"

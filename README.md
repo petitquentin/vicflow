@@ -14,8 +14,9 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > periodic domains and between no-slip walls, with density, buoyancy and
 > color, validated against vic2d, with a NumPy reference backend and a PyTorch
 > backend (CUDA, Apple Silicon, CPU) whose advection runs as a fused native
-> kernel on GPUs (Triton, Metal). Obstacles, open boundaries and scene files
-> come next.
+> kernel on GPUs (Triton, Metal); runs can be saved and resumed, and sources
+> stir or feed the flow while it runs. Obstacles, open boundaries and scene
+> files come next.
 
 ## Installation
 
