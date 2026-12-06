@@ -126,7 +126,7 @@ limited). Remaining:
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
 
-## Sources, callbacks and frames, branch `feat/sources` (2026-12-06)
+## Sources, callbacks and frames, merged into `dev` (2026-12-06)
 
 From the missing-features audit §2.1 and §2.3: a way to add to the flow inside a step, and a
 loop for animations.
