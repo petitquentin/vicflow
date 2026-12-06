@@ -126,7 +126,7 @@ limited). Remaining:
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
 
-## Save/resume and blow-up detection, branch `feat/save-load` (2026-12-06)
+## Save/resume and blow-up detection, merged into `dev` (2026-12-06)
 
 Plan 1.0 §2.3 and §2.4, decisions D4 (npz + versioned JSON header) and D5 (dedicated error,
 checked every N steps, can be turned off), as recommended there.
