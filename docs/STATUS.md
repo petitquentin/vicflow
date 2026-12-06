@@ -126,6 +126,44 @@ limited). Remaining:
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
 
+## Save/resume and blow-up detection, branch `feat/save-load` (2026-12-06)
+
+Plan 1.0 §2.3 and §2.4, decisions D4 (npz + versioned JSON header) and D5 (dedicated error,
+checked every N steps, can be turned off), as recommended there.
+- `Simulation.save(path)` / `Simulation.load(path, backend=, device=, dtype=)`. File: an npz
+  (written like `np.savez`, one field copied back from the device at a time) with a `header`
+  entry, a JSON string: format `vicflow.Simulation`, `format_version` 1, grid, parameters, state
+  (time, step count, `last_dt`, the adaptive step's `vmax_prev` / `prev_span` / `planned_dt`,
+  `last_finite_step`), `saved_from` (backend, device, dtype, fused kernel and whether it was
+  used, NumPy/torch versions). Arrays: vorticity, density, color, `u_prev`/`v_prev` with
+  `time_order=2`; the velocity is recomputed on load (same bits). `poisson` is now kept on the
+  simulation (`sim.poisson`) to be saved.
+- Resuming is bit for bit on the same backend, device, dtype and kernel (tested on NumPy, MPS
+  and CUDA, including a run ending on a short `run_until` step, a Courant-bound accelerating
+  flow, a flow slowed 10x so the step grows at its 1.4x limit, freestream + vic2d mean flow).
+  Each restored piece of state is caught by a test when left out (mutation). By default `load`
+  resumes on the saved device and keeps a kernel turned off by hand; a missing device or a
+  different kernel availability resumes with a `RuntimeWarning`.
+- Compatibility: `load` reads parameters through a format 1 table (`PARAMETERS_V1`,
+  `_parameters_v1`), not through `Simulation`'s signature. When `Simulation` gains a
+  parameter, give it its old behaviour there for format 1 files. `tests/data/
+  simulation-format-1.npz` (11 KB, written once) must keep loading: its test checks the format
+  (fields, parameters, state), not the physics, so numerics may change.
+- Saves: temporary file with a unique name, opened exclusively, fsynced, renamed over the
+  target (mode kept, symlinks followed), directory fsynced; a non-finite state is refused.
+  Malformed, truncated or foreign files raise `ValueError`.
+- `SimulationDiverged(FloatingPointError)`, exported: `step`, `time`, `fields`,
+  `last_finite_step`, `reason` (picklable). `check_finite_every=100` (None or 0: off);
+  `check_finite()` by hand; one device sync per check (backends' `all_finite` stacks the
+  flags): 1.4 ms at 1024x512 and 3.2 ms at 2048x1024 on the M5 with density + RGB, under 0.3 %
+  of the step time every 100 steps. With `courant`, the speed read every step catches a
+  blow-up at once; a speed whose square overflows is reported as such.
+- Review (independent agent, three rounds): device and kernel not restored (resume silently not
+  bit for bit), exception not picklable, format tied to the constructor, colliding temporary
+  names, no fsync, uneven errors on bad files, then malformed headers and a contradictory
+  overflow message: all fixed, with tests.
+- Tests: 535 + 1 skip on the M5; 534 + 2 skips on the RTX (CUDA, Triton; 6.8 min, its GPU shared).
+
 ## Colorize and image resampling, merged into `dev` in `25103bb` (2026-12-06)
 
 From the missing-features audit (art tools, small and visible):

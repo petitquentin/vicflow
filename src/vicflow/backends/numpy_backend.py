@@ -26,6 +26,9 @@ class NumpyBackend:
     def to_numpy(self, a) -> np.ndarray:
         return np.array(a, copy=True)
 
+    def all_finite(self, arrays) -> list[bool]:
+        return [bool(np.isfinite(a).all()) for a in arrays]
+
     def stack(self, arrays):
         return np.stack(arrays)
 

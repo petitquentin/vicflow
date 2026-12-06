@@ -4,9 +4,9 @@ from importlib.metadata import PackageNotFoundError, version
 
 from . import image, palettes, recipes, scenes
 from .grid import Grid
-from .solver import Simulation
+from .solver import Simulation, SimulationDiverged
 
-__all__ = ["Grid", "Simulation", "image", "palettes", "recipes", "scenes"]
+__all__ = ["Grid", "Simulation", "SimulationDiverged", "image", "palettes", "recipes", "scenes"]
 try:
     __version__ = version("vicflow")
 except PackageNotFoundError:  # running from a source tree that is not installed
