@@ -1,6 +1,6 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-03. Update this file at the end of every work session:
+*Last updated: 2026-12-06. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
@@ -125,6 +125,34 @@ limited). Remaining:
 
 Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
 `courant`, recipes with a Courant-based step, then step 4 below.
+
+## Colorize and image resampling, branch `feat/colorize-resample` (2026-12-06)
+
+From the missing-features audit (art tools, small and visible):
+- `palettes.colorize(field, palette, vmin, vmax)`: a scalar field painted with a palette,
+  `(3, *shape)`. A table of at least 4096 colors, one entry on each palette color, linearly
+  interpolated: 0.30 s at 4096² against 2.60 s for the exact Oklab blend, within 3e-6 on the
+  built-in palettes (worst: `neon`, near black), a few 1e-4 for user palettes whose Oklab blend
+  leaves the sRGB gamut. One bound alone takes the other from the field, on its side (a field
+  beyond it gets the end color, never a reversed palette). Peak memory 7× the field.
+- `image.resample(field, grid)`, and `grid=` on `read_image` / `read_color`: any image size to
+  the grid's nodes, stretched. Periodic axes: sample k at k/s of the period, wrapped; walled
+  axes: first and last samples on the walls; so a field on the grid comes back unchanged.
+  Tent weights as wide as the larger spacing: linear interpolation up, averaging down (no
+  moiré), never outside the image's range. Warns when a periodic axis gets n + 1 samples (a
+  vic2d image, whose last sample repeats the first). Rejects NaN/inf. `read_image` keeps the
+  pixels in integers until the end and resamples before scaling: peak ≈ the float64 result
+  (was 3.7×), and it now closes the file (pypng's `filename=` never did).
+- Not done, on purpose: vic2d's edge color reinjection (`overlay_color_tb/lr`) is dead code
+  there (no option sets it); `-cint` waits for a frame writer. vic2d does *not* resample
+  images (its `read_png` rejects other sizes), contrary to the first version of the audit.
+- Review (independent agent, two rounds): one-sided bounds reversed the palette, vic2d n + 1
+  images were silently stretched, ~21 GB to read a 16000² photo, a wrong accuracy claim, 9×
+  memory in `colorize`, NaN spreading through zero weights, torch tensors on GPU rejected by
+  `resample` and its output aliasing the input, then a 0-d regression: all fixed, with tests.
+- Tests: 485 + 1 skip on the M5. RTX: full suite before the review fixes, 473 + 2 skips; after
+  them, only `test_image.py` and `test_palettes.py` (96 + 1 skip), the files the fixes touch,
+  because another job held the GPU at 99 %.
 
 ## Presets, merged into `dev` in `fa7a076`
 

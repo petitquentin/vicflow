@@ -7,6 +7,30 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Added
+
+- `palettes.colorize(field, palette, vmin, vmax)` paints a scalar field
+  (density, vorticity) with a palette, as an RGB field ready for
+  `write_image`. Experimental, like the rest of `vicflow.palettes`.
+- `image.resample(field, grid)` resamples a field or an image of any size to
+  the nodes of a grid, and `read_image` / `read_color` take `grid=` to do it
+  on reading: a photo or a painting can start a run without being resized
+  first. Linear interpolation when enlarging, an average when shrinking (no
+  moiré), never outside the range of the image.
+
+### Changed
+
+- `read_image` and `read_color` keep the pixels in their integer type until
+  the end: reading a PNG peaks at about the size of the float64 result,
+  instead of 3.7 times that.
+- `write_image` keeps float64 torch tensors in float64 (they were converted
+  to float32 first).
+
+### Fixed
+
+- `read_image` and `read_color` close the PNG file (it was left to the
+  garbage collector, with a `ResourceWarning`).
+
 ## [0.2.0] - 2026-12-04
 
 Adaptive time step and experimental presets (palettes, scene building
