@@ -60,6 +60,15 @@ def particles_in_a_channel():
     return grid, w, {**kw, "particles": parts}
 
 
+def massive_particles():
+    """Heavy settling particles that drag the fluid (the feedback is state)."""
+    from vicflow.particles import Particles, uniform
+
+    grid, w, kw = channel()
+    parts = Particles(uniform(grid, 300, seed=6), tau=0.05, settling=0.1, mass=1e-4, speed=1.5)
+    return grid, w, {**kw, "particles": parts}
+
+
 def state(sim):
     return {n: sim.to_numpy(getattr(sim, n)) for n in FIELDS if getattr(sim, n) is not None}
 
@@ -74,10 +83,23 @@ def assert_same_run(a, b):
         assert a.obstacle_impulse() == b.obstacle_impulse()
     assert (a.particles is None) == (b.particles is None)
     if a.particles is not None:
-        for name in ("positions", "velocity", "tau", "settling", "color", "marked"):
-            np.testing.assert_array_equal(
-                a.to_numpy(getattr(a.particles, name)), b.to_numpy(getattr(b.particles, name))
-            )
+        for name in (
+            "positions",
+            "velocity",
+            "tau",
+            "settling",
+            "speed",
+            "mass",
+            "color",
+            "marked",
+        ):
+            pa, pb = getattr(a.particles, name), getattr(b.particles, name)
+            assert (pa is None) == (pb is None), name
+            if pa is not None:
+                np.testing.assert_array_equal(a.to_numpy(pa), b.to_numpy(pb), err_msg=name)
+    assert (a._feedback is None) == (b._feedback is None)
+    if a._feedback is not None:
+        np.testing.assert_array_equal(a.to_numpy(a._feedback), b.to_numpy(b._feedback))
 
 
 def calm(sim):
@@ -101,6 +123,7 @@ SETUPS = {
     "channel, courant, slowed": (channel, {"dt": 0.2, "courant": 0.5}, calm),
     "obstacle, open box, courant": (obstacle_in_open_box, {"dt": 0.05, "courant": 1.0}, None),
     "particles, channel, courant": (particles_in_a_channel, {"dt": 0.2, "courant": 0.5}, None),
+    "massive particles": (massive_particles, {}, None),
 }
 
 

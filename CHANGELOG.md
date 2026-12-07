@@ -32,7 +32,14 @@ change the API or the default results.
   field when there are particles. `Trails` draws
   their paths into a fading image (vic2d's `-pa`, `-pb`, `-pf`, `-pd`,
   `-pnx`/`-pny`), `uniform` and `inside` place them. Fused Metal and Triton
-  kernels sample the velocity at the particles.
+  kernels sample the velocity at the particles. vic2d's other particle
+  options: a `speed` per particle (`-ps`), `Trails(blur=)` (`-pid`) and
+  `Trails(obstacle_shade=)` (`-mcm`), `colors_from` (`-cl`, `-ca`), and the
+  `Release` callback, a particle count on a schedule (`-pa`, `-pr`).
+  Particles with a `mass` act on the flow (two-way coupling, which vic2d
+  does not have): the fluid takes the opposite of their drag, spread with
+  the transpose of the interpolation (momentum kept exactly), summed in
+  fixed point on GPUs so that runs repeat. `examples/sediment.py`.
 - Save files: format 2, written only when a run has an obstacle, an open
   axis or particles (format 1 otherwise, which older versions read).
 

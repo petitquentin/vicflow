@@ -378,6 +378,49 @@ class TorchBackend:
             return self._fused_sample(fields, px, py, self.grid.boundaries)
         return interpolate(fields, px, py, 0, 0, self.grid.boundaries)
 
+    def deposit(self, values: torch.Tensor, px: torch.Tensor, py: torch.Tensor) -> torch.Tensor:
+        """See vicflow.advect.deposit.
+
+        On GPUs, float atomic additions land in a different order at every
+        run, so the sums would differ in their last bits and a run would not
+        repeat (nor resume bit for bit). There the shares are summed as
+        64-bit integers, in fixed point, which any order adds up exactly. The
+        scale leaves room for all the shares of the call to land on one node
+        without overflow: ``2^62 / (16 m)`` units for the largest value, a
+        resolution of 1e-11 of it for a million points (finer than float32).
+        """
+        k = values.shape[0]
+        nx, ny = self.grid.shape
+        fixed = values.device.type in ("cuda", "mps")
+        if fixed:
+            shares = 16 * max(values.shape[1], 1)
+            vmax = values.abs().amax().clamp_min(torch.finfo(values.dtype).tiny)
+            bits = 62 - math.ceil(math.log2(shares)) - torch.ceil(torch.log2(vmax))
+            scale = torch.exp2(bits.clamp(-100, 100))  # finite in float32, even for zeros
+        fx, fy = torch.floor(px), torch.floor(py)
+        wx, wy = m4p_weights(px - fx), m4p_weights(py - fy)
+        ix = fx.to(torch.int64) - 1
+        iy = fy.to(torch.int64) - 1
+        kinds = [boundary_kind(b) for b in self.grid.boundaries]
+        acc = torch.int64 if fixed else values.dtype
+        out = torch.zeros((k, nx * ny), dtype=acc, device=values.device)
+        for a in range(4):
+            for b in range(4):
+                i, j = ix + a, iy + b
+                w = wx[a] * wy[b]
+                if kinds[0] == "open":
+                    w = torch.where((i >= 0) & (i < nx), w, 0)
+                if kinds[1] == "open":
+                    w = torch.where((j >= 0) & (j < ny), w, 0)
+                flat = node_index(i, nx, kinds[0]) * ny + node_index(j, ny, kinds[1])
+                share = w * values
+                if fixed:
+                    share = torch.round(share * scale).to(torch.int64)
+                out.index_add_(1, flat, share)
+        if fixed:
+            out = out.to(values.dtype) / scale
+        return out.reshape(k, nx, ny)
+
     def curl(self, u: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """See vicflow.obstacles.curl."""
         bx, by = self.grid.boundaries

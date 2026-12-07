@@ -135,6 +135,47 @@ def interpolate(
     return out
 
 
+def deposit(
+    values: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    shape: tuple[int, int],
+    boundaries: tuple = ("periodic", "periodic"),
+) -> np.ndarray:
+    """Spread values carried by points onto the nodes: the transpose of :func:`interpolate`.
+
+    ``values`` is ``(k, m)``, at the positions ``px, py`` (grid-index units,
+    ``(m,)``); returns ``(k, *shape)``. Each point gives its value to the
+    16 nodes around it with the M4' weights, which sum to 1, so the total is
+    kept. Beyond a periodic edge the nodes wrap, beyond a wall they are
+    mirrored back (the adjoint of reading mirror nodes), and beyond an open
+    edge the share is dropped (the adjoint of reading zero there, as the
+    vorticity does: nothing outside is tracked).
+    """
+    k = values.shape[0]
+    nx, ny = shape
+    fx = np.floor(px)
+    fy = np.floor(py)
+    wx = m4p_weights(px - fx)
+    wy = m4p_weights(py - fy)
+    ix = fx.astype(np.intp) - 1
+    iy = fy.astype(np.intp) - 1
+    kinds = [boundary_kind(b) for b in boundaries]
+    out = np.zeros((k, nx * ny), dtype=values.dtype)
+    for a in range(4):
+        for b in range(4):
+            i, j = ix + a, iy + b
+            w = wx[a] * wy[b]
+            if kinds[0] == "open":
+                w = np.where((i >= 0) & (i < nx), w, 0)
+            if kinds[1] == "open":
+                w = np.where((j >= 0) & (j < ny), w, 0)
+            flat = node_index(i, nx, kinds[0]) * ny + node_index(j, ny, kinds[1])
+            for f in range(k):
+                out[f] += np.bincount(flat, weights=w * values[f], minlength=nx * ny)
+    return out.reshape(k, nx, ny)
+
+
 def extrapolate(now, prev, dt: float, dt_prev: float | None = None):
     """Velocity extrapolated linearly in time to ``t + dt/2`` and ``t + dt``.
 

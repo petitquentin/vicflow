@@ -221,11 +221,27 @@ for k in sim.frames(0.01, until=4.0):
         write_image(f"trails{k:04d}.png", trails.image, bits=16)
 ```
 
+Particles with a `mass` act on the flow: the fluid takes the opposite of
+their drag. A cloud of settling particles then sinks like a dense blob,
+dragging the fluid along: [`examples/sediment.py`](https://github.com/petitquentin/vicflow/tree/main/examples/sediment.py)
+lets a layer of heavy particles break into plunging fingers. `mass` is a
+particle's excess mass over the fluid's density (an area), and needs
+`tau > 0`; a light loading of settling particles, of total mass `M` per unit
+area, weighs like a density `M * settling / tau` (with the default gravity
+and buoyancy, and `speed` 1). The drag is shared between the particles and
+the fluid around them exactly over a step, so heavy loadings stay stable. It
+costs about 9 ms per step for a million particles on an Apple M5 Max.
+
 One `Trails` draws a simulation's particles at a time; it starts from where
 they are when it is created (`reset()` starts again).
 `sim.particles.add(...)` and `sim.particles.remove(...)` change the set
-between steps (from a `callback`, to release particles over time like
-vic2d's `-pa`). A million particles add about 0.6 ms per step at 1024² on an
+between steps. vic2d's other particle options have their counterparts:
+`Release(times, counts)` is a callback that adds and removes particles on a
+schedule (`-pa`, `-pr`); `colors_from(image, count)` picks colors from random
+pixels of an image (`-cl`, `-ca`); `speed` makes particles move faster or
+slower than the flow (`-ps`); `Trails(blur=)` blurs the trails a little at
+each draw (`-pid`) and `Trails(obstacle_shade=)` darkens them in obstacles
+(`-mcm`). A million particles add about 0.6 ms per step at 1024² on an
 Apple M5 Max (a fused kernel samples the velocity), and a draw takes a few
 milliseconds. The particles are saved with the simulation; the trails
 image is not (save it as an array if needed).
