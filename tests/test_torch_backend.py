@@ -52,7 +52,7 @@ def translation_error(backend: TorchBackend, steps: int = 50) -> float:
     out = backend.asarray(f)
     u, v = (backend.asarray(c) for c in vel)
     for _ in range(steps):
-        ref = numpy_advect(ref, *vel, dt, grid.h, walls=grid.walls)
+        ref = numpy_advect(ref, *vel, dt, grid.h, boundaries=grid.boundaries)
         out = backend.advect(out, u, v, dt, grid.h)
     return float(np.abs(backend.to_numpy(out) - ref).max())
 
@@ -104,6 +104,54 @@ def test_gpu_float32_matches_numpy_with_walls(grid):
     w = sim.to_numpy(sim.vorticity)
     assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()
     assert sim.kinetic_energy() == pytest.approx(ref.kinetic_energy(), rel=1e-5)
+
+
+OPEN_GRIDS = [
+    Grid(40, 32, "open", "open"),
+    Grid(37, 29, "open", "periodic"),
+    Grid(29, 37, "wall", "open"),
+]
+
+
+def open_run(grid, steps, **kwargs):
+    """A flow through an open box, past an obstacle, with density and color."""
+    x, y = grid.coords()
+    w = smooth_random_vorticity(64)[: grid.shape[0], : grid.shape[1]]
+    chi = np.clip(0.5 - (np.hypot(x - 0.3, y - 0.3) - 0.1) / (2 * grid.h), 0, 1)
+    sim = Simulation(
+        grid,
+        w,
+        viscosity=1e-3,
+        dt=0.005,
+        density=np.tanh((y - 0.4) / 0.05),
+        color=np.stack([x, y]),
+        freestream=(0.5, 0.0) if not grid.walls[0] else (0.0, 0.3),
+        obstacle=chi,
+        **kwargs,
+    )
+    sim.run(steps)
+    return sim
+
+
+@pytest.mark.parametrize("grid", OPEN_GRIDS, ids=str)
+@pytest.mark.parametrize("time_order", [1, 2])
+def test_torch_cpu_float64_reproduces_numpy_with_open_boundaries_and_obstacles(grid, time_order):
+    ref = open_run(grid, 10, time_order=time_order)
+    sim = open_run(grid, 10, time_order=time_order, backend="torch", device="cpu", dtype=np.float64)
+    for name in ("vorticity", "u", "v", "density", "color"):
+        a, b = sim.to_numpy(getattr(sim, name)), getattr(ref, name)
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-10, err_msg=name)
+    np.testing.assert_allclose(sim.obstacle_impulse(), ref.obstacle_impulse(), rtol=1e-10)
+
+
+@pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")
+@pytest.mark.parametrize("grid", OPEN_GRIDS, ids=str)
+def test_gpu_float32_matches_numpy_with_open_boundaries_and_obstacles(grid):
+    ref = open_run(grid, 20)
+    sim = open_run(grid, 20, backend="torch")
+    w = sim.to_numpy(sim.vorticity)
+    assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()
+    assert np.abs(sim.to_numpy(sim.color) - ref.color).max() < 1e-4
 
 
 @pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")

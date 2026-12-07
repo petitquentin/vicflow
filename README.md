@@ -38,10 +38,16 @@ The flow is described by its vorticity ω. Each time step:
    RK4 and interpolates ω there with the 4th-order M4′ kernel,
 3. recovers the velocity by solving ∇²ψ = −ω with FFTs, u = ∂ψ/∂y, v = −∂ψ/∂x.
 
-Each axis is periodic or bounded by no-slip walls. Walls carry ψ = 0 (a sine
-transform, done as an FFT of the odd extension), and create vorticity: at
-every step the wall vorticity is set from the slip velocity next to it, then
-diffuses into the fluid.
+Each axis is periodic, bounded by no-slip walls, or open. Walls carry ψ = 0
+(a sine transform, done as an FFT of the odd extension), and create
+vorticity: at every step the wall vorticity is set from the slip velocity
+next to it, then diffuses into the fluid. Open axes are a window on an
+unbounded plane: ψ is the convolution of ω with the Green's function of the
+discrete Laplacian on an infinite lattice, done as an FFT of twice the size
+(Hockney and Eastwood's method), so nothing is imposed on the edges.
+Obstacles anywhere in the flow are penalized (Brinkman): the velocity is
+zeroed in the solid after each solve, and the vorticity that removes is
+added to the flow.
 
 This is vic2d's scheme; its low numerical diffusion is what makes
 Reynolds numbers in the millions possible.
@@ -144,6 +150,47 @@ for frame in sim.frames(0.05, until=5.0):  # frame k at t = 0.05 k
     write_image(f"frame{frame:03d}.png", sim.density, vmin=-1, vmax=1)
 print(sim.step_count, sim.last_dt)
 ```
+
+## Open boundaries and obstacles
+
+An open axis lets the fluid flow in and out: a `freestream` can cross it,
+and vortices that reach the edge leave the domain; there is no vorticity
+outside. Density and color flow in with the values on the edge, so color
+bands on the inflow side keep feeding in.
+`obstacle` is a solid fraction on the nodes (1 solid, 0 fluid, a smoothed
+edge in between); the velocity vanishes in it and its surface sheds
+vorticity. A von Kármán vortex street behind a cylinder:
+
+```python
+from vicflow import Grid, Simulation, scenes
+
+grid = Grid(1024, 512, "open", "open")  # 1025 x 513 nodes
+sim = Simulation(
+    grid,
+    np.zeros(grid.shape),
+    viscosity=0.05 / 140,  # Re = 140 for a cylinder 0.05 across in a unit stream
+    dt=0.001,
+    courant=0.5,
+    freestream=(1.0, 0.0),
+    obstacle=scenes.disk(grid, (0.2, 0.25), 0.025),
+    color=scenes.bands(grid, "ocean", count=12),
+)
+sim.run_until(7.0)
+p1 = sim.obstacle_impulse()  # momentum taken from the fluid since t = 0
+sim.run_until(8.0)
+p2 = sim.obstacle_impulse()
+drag, lift = p2[0] - p1[0], p2[1] - p1[1]  # mean force over t = 7..8, per unit density
+```
+
+[`validation/cylinder_wake.py`](https://github.com/petitquentin/vicflow/tree/main/validation/cylinder_wake.py)
+measures the shedding frequency and the drag at Re = 140: Strouhal number
+0.179 and drag coefficient 1.35 at 51 cells per diameter, 0.182 and 1.33 at
+102, against 0.181 and 1.33-1.35 in the literature. Any axis can be open, the other one periodic
+or walled (a channel). The fluid slips slightly along obstacles, by about
+`sqrt(viscosity * dt)`: keep that below a cell for accurate forces. Open
+boundaries need the default `poisson="fd2"`. Building the solver for a grid
+open on both axes takes about 1 GB of host memory at 2048² and 4 GB at
+4096², once (1.7 GB at 4096² with one open axis).
 
 ## Long runs: saving, resuming, blow-ups
 

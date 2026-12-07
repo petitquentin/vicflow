@@ -11,8 +11,8 @@ from vicflow.walls import vic2d_mean
 def test_first_difference_is_exact_for_quadratics_at_walls():
     x = np.arange(9.0)[:, None] * np.ones(4)
     f = 3 + 2 * x - 0.5 * x**2
-    np.testing.assert_allclose(first_difference(f, 0, wall=True), 2 - x)  # f' with h = 1
-    np.testing.assert_allclose(first_difference(f.T, 1, wall=True), (2 - x).T)
+    np.testing.assert_allclose(first_difference(f, 0, boundary=True), 2 - x)  # f' with h = 1
+    np.testing.assert_allclose(first_difference(f.T, 1, boundary=True), (2 - x).T)
 
 
 def test_horizontal_layers_create_no_vorticity():

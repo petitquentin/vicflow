@@ -103,7 +103,7 @@ def resample(field, grid: Grid) -> np.ndarray:
     - on a periodic axis, the ``s`` samples are evenly spaced over one
       period, like the nodes: sample ``k`` sits at ``k / s`` of the
       period, and the field wraps around;
-    - on a walled axis, the first and last samples sit on the walls.
+    - on a walled or open axis, the first and last samples sit on its ends.
 
     So a field already on the grid comes back unchanged (as a float64
     copy). vic2d images of a periodic axis repeat its first sample at the
@@ -124,7 +124,7 @@ def resample(field, grid: Grid) -> np.ndarray:
     if f.dtype.kind == "f" and not np.isfinite(f).all():
         raise ValueError("the field has NaNs or infinities")
     resampled = False
-    for axis, (n, wall) in enumerate(zip(grid.shape, grid.walls, strict=True)):
+    for axis, (n, wall) in enumerate(zip(grid.shape, grid.bounded, strict=True)):
         m = f.shape[f.ndim - 2 + axis]
         if not wall and m == n + 1:
             _warn_caller(

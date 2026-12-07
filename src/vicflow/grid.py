@@ -7,8 +7,17 @@ from typing import Literal
 
 import numpy as np
 
-Boundary = Literal["periodic", "wall"]
-BOUNDARIES = ("periodic", "wall")
+Boundary = Literal["periodic", "wall", "open"]
+BOUNDARIES = ("periodic", "wall", "open")
+
+
+def boundary_kind(b) -> Boundary:
+    """A boundary type, given as a name or as a bool (True: walls, False: periodic)."""
+    if b is True or b is False:
+        return "wall" if b else "periodic"
+    if b not in BOUNDARIES:
+        raise ValueError(f"unknown boundary {b!r}, expected one of {BOUNDARIES}")
+    return b
 
 
 @dataclass(frozen=True)
@@ -22,6 +31,9 @@ class Grid:
       back onto node 0.
     - On a ``"wall"`` axis there are ``n + 1`` nodes, and the first and last
       ones lie on the walls (no-slip, impermeable).
+    - On an ``"open"`` axis there are ``n + 1`` nodes too, and the domain is a
+      window on an unbounded plane: the fluid flows freely in and out, and
+      there is no vorticity outside (see :class:`~vicflow.Simulation`).
 
     Fields on this grid are arrays of shape ``shape`` indexed ``[ix, iy]``
     (x first, y increasing upwards), like the C arrays of vic2d. vic2d's
@@ -52,10 +64,25 @@ class Grid:
         return (self.x_boundary == "wall", self.y_boundary == "wall")
 
     @property
+    def open(self) -> tuple[bool, bool]:
+        """Whether the x and y axes are open (unbounded)."""
+        return (self.x_boundary == "open", self.y_boundary == "open")
+
+    @property
+    def bounded(self) -> tuple[bool, bool]:
+        """Whether the x and y axes have ends (walls or open): ``n + 1`` nodes."""
+        return (self.x_boundary != "periodic", self.y_boundary != "periodic")
+
+    @property
+    def boundaries(self) -> tuple[Boundary, Boundary]:
+        """The boundary types of the x and y axes."""
+        return (self.x_boundary, self.y_boundary)
+
+    @property
     def shape(self) -> tuple[int, int]:
         """Number of nodes along x and y."""
-        wx, wy = self.walls
-        return (self.nx + wx, self.ny + wy)
+        bx, by = self.bounded
+        return (self.nx + bx, self.ny + by)
 
     @property
     def h(self) -> float:
