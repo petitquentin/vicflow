@@ -192,6 +192,44 @@ boundaries need the default `poisson="fd2"`. Building the solver for a grid
 open on both axes takes about 1 GB of host memory at 2048² and 4 GB at
 4096², once (1.7 GB at 4096² with one open axis).
 
+## Particles
+
+`vicflow.particles` adds particles carried by the flow, and the trails they
+draw, after vic2d's. Tracers (`tau=0`) follow the fluid exactly; heavy
+particles relax towards its velocity over their response time `tau`, so
+they lag behind turns and are flung out of vortices; `settling` makes them
+fall along gravity (which may be set without a density field then). They
+bounce off walls, wrap around periodic edges, leave through open ones, and
+come to rest on obstacles. A `Trails` image fades a little at each `draw()`
+and takes each particle's color along the path it travelled since:
+
+```python
+from vicflow import palettes, recipes
+from vicflow.particles import Particles, Trails, uniform
+from vicflow.image import write_image
+
+scene = recipes.turbulence(1024, seed=1)
+grid = scene["grid"]
+start = uniform(grid, 200_000, seed=2)  # (n, 2) positions
+colors = palettes.get("ember")(start[:, 1] / 1.0).T  # by height: (n, 3)
+particles = Particles(start, tau=0.02, color=colors)
+sim = Simulation(**scene, particles=particles, backend="torch")
+trails = Trails(sim, fade=30)  # one pixel per node
+for k in sim.frames(0.01, until=4.0):
+    trails.draw()
+    if k % 10 == 0:
+        write_image(f"trails{k:04d}.png", trails.image, bits=16)
+```
+
+One `Trails` draws a simulation's particles at a time; it starts from where
+they are when it is created (`reset()` starts again).
+`sim.particles.add(...)` and `sim.particles.remove(...)` change the set
+between steps (from a `callback`, to release particles over time like
+vic2d's `-pa`). A million particles add about 0.6 ms per step at 1024² on an
+Apple M5 Max (a fused kernel samples the velocity), and a draw takes a few
+milliseconds. The particles are saved with the simulation; the trails
+image is not (save it as an array if needed).
+
 ## Long runs: saving, resuming, blow-ups
 
 `sim.save(path)` writes the whole state to a file (NumPy's `.npz`, with a
@@ -369,8 +407,8 @@ large time steps and it can blow up next to walls.
 `Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
 files of earlier ones); `vicflow.scenes`,
-`vicflow.palettes`, `vicflow.recipes` and `vicflow.sources` are public but
-experimental. The other modules
+`vicflow.palettes`, `vicflow.recipes`, `vicflow.sources` and
+`vicflow.particles` are public but experimental. The other modules
 (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
 may change between versions.
 

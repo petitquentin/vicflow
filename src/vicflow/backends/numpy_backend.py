@@ -46,6 +46,10 @@ class NumpyBackend:
             rho, self.grid.h, buoyancy, gravity, self.grid.boundaries
         )
 
+    def sample(self, fields, px, py):
+        """Fields ``(k, nx, ny)`` at positions in grid-index units: ``(k, *px.shape)``."""
+        return _advect.interpolate(fields, px, py, self.grid.boundaries)
+
     def curl(self, u, v):
         return _obstacles.curl(u, v, self.grid.h, self.grid.boundaries)
 

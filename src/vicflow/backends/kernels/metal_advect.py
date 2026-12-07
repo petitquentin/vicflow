@@ -148,6 +148,34 @@ kernel void advect(device const float* fields [[buffer(0)]],
         out[base + i] = val;
     }
 }
+
+// M4' interpolation of fields (nfields, nx, ny) at m positions (px, py), in
+// grid-index units (particles): out is (nfields, m)
+kernel void sample(device const float* fields [[buffer(0)]],
+                   device const float* px [[buffer(1)]],
+                   device const float* py [[buffer(2)]],
+                   device float* out [[buffer(3)]],
+                   constant long& nx_ [[buffer(4)]],
+                   constant long& ny_ [[buffer(5)]],
+                   constant long& nfields [[buffer(6)]],
+                   constant long& m_ [[buffer(7)]],
+                   constant long& walls_x [[buffer(8)]],
+                   constant long& walls_y [[buffer(9)]],
+                   uint gid [[thread_position_in_grid]]) {
+    int nx = int(nx_);
+    int ny = int(ny_);
+    long m = m_;
+    long i = long(gid);
+    if (i >= m) return;
+    float x = px[i];
+    float y = py[i];
+    float fx = floor(x);
+    float fy = floor(y);
+    Stencil st = stencil(int(fx), int(fy), x - fx, y - fy, nx, ny, int(walls_x), int(walls_y));
+    for (long f = 0; f < nfields; ++f) {
+        out[f * m + i] = gather(fields + f * long(nx * ny), st);
+    }
+}
 """
 
 _library = None
@@ -158,6 +186,28 @@ def _lib():
     if _library is None:
         _library = torch.mps.compile_shader(SOURCE)
     return _library
+
+
+def sample(
+    fields: torch.Tensor,
+    px: torch.Tensor,
+    py: torch.Tensor,
+    boundaries: tuple = ("periodic", "periodic"),
+) -> torch.Tensor:
+    """M4' interpolation of contiguous float32 fields ``(k, nx, ny)`` at positions
+    ``px, py`` (grid-index units, any shape): ``(k, *px.shape)``."""
+    k, nx, ny = fields.shape
+    if nx * ny >= 2**31:
+        raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")
+    fields = fields.contiguous()
+    shape = px.shape
+    px, py = px.reshape(-1).contiguous(), py.reshape(-1).contiguous()
+    m = px.numel()
+    out = torch.empty((k, m), dtype=fields.dtype, device=fields.device)
+    if m:
+        wx, wy = (MODES[boundary_kind(b)] for b in boundaries)
+        _lib().sample(fields, px, py, out, nx, ny, k, m, wx, wy, threads=m)
+    return out.reshape(k, *shape)
 
 
 def advect(

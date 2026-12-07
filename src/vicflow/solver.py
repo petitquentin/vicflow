@@ -18,6 +18,7 @@ import numpy as np
 from .backends import BackendName, get_backend
 from .grid import Grid
 from .obstacles import check_obstacle
+from .particles import Particles
 from .poisson import Scheme
 from .walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
@@ -43,10 +44,19 @@ IMPULSE_FOLD = 64
 
 # save files: an npz archive whose "header" entry is a JSON string
 FILE_FORMAT = "vicflow.Simulation"
-# Format 2 adds the obstacle array and open boundaries to format 1. A file is
-# written in format 1 when it has neither, so that older versions read it.
+# Format 2 adds the obstacle array, open boundaries and particles to format 1.
+# A file is written in format 1 when it has none of them, so that older
+# versions read it.
 FILE_VERSION = 2
-FILE_ARRAYS = ("vorticity", "density", "color", "obstacle", "u_prev", "v_prev")
+PARTICLE_ARRAYS = (
+    "particle_position",
+    "particle_velocity",
+    "particle_tau",
+    "particle_settling",
+    "particle_marked",
+    "particle_color",
+)
+FILE_ARRAYS = ("vorticity", "density", "color", "obstacle", "u_prev", "v_prev", *PARTICLE_ARRAYS)
 # The parameters a format 1 file holds; the optional ones only with a density
 # or a color. load() reads files through this table, not through the
 # signature of Simulation: when Simulation gains a parameter, a format 1 file
@@ -334,6 +344,15 @@ class Simulation:
     To replay a vic2d run, pass ``gravity=(0, 1)``, ``vic2d_mean_flow=True``,
     ``time_order=1`` and ``limiter="none"``.
 
+    ``particles`` (optional, also ``sim.particles``) is a
+    :class:`vicflow.particles.Particles` set the flow carries: tracers, or
+    heavy particles that lag and settle (along ``gravity``, which may be set
+    without a density then). They are moved at the end of each step, with
+    the velocity at its start and at its end (second order); they do not
+    enter obstacles. :class:`vicflow.particles.Trails` draws their paths.
+    They do not act on the flow. The simulation keeps a copy of the
+    particles it is given.
+
     ``sources`` (also ``sim.sources``, a list that can change between
     steps) add to the fields during the run: vorticity to stir, dye or
     heat to inject, a target to relax to. Each is a callable
@@ -390,15 +409,16 @@ class Simulation:
         check_finite_every: int | None = 100,
         sources: Sequence[Callable] = (),
         obstacle: np.ndarray | None = None,
+        particles: Particles | None = None,
     ) -> None:
         if np.shape(vorticity) != grid.shape:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
         if density is not None and np.shape(density) != grid.shape:
             raise ValueError(f"density has shape {np.shape(density)}, grid is {grid.shape}")
-        if density is None and (
-            diffusivity is not None or buoyancy != 1.0 or tuple(gravity) != (0.0, -1.0)
-        ):
-            raise ValueError("diffusivity, buoyancy and gravity need a density field")
+        if density is None and (diffusivity is not None or buoyancy != 1.0):
+            raise ValueError("diffusivity and buoyancy need a density field")
+        if density is None and particles is None and tuple(gravity) != (0.0, -1.0):
+            raise ValueError("gravity needs a density field or particles (their settling)")
         if color is not None and (
             np.ndim(color) != 3 or np.shape(color)[1:] != grid.shape or len(color) == 0
         ):
@@ -455,6 +475,9 @@ class Simulation:
         self._obstacle = None if obstacle is None else self.backend.asarray(obstacle)
         # the velocity the obstacle removed at the last solve (chi u, chi v)
         self._u_solid = self._v_solid = None
+        self._particles = None
+        if particles is not None:
+            self._attach_particles(particles)
         # the sum of chi u, chi v the obstacle took out since time 0 (times h^2:
         # the impulse): a float64 total, plus a partial sum on the device
         self._impulse = [0.0, 0.0]
@@ -528,6 +551,27 @@ class Simulation:
         # the velocity jumps where the solid moved: no extrapolation across it
         self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
+
+    @property
+    def particles(self) -> Particles | None:
+        """The particles the flow carries (see :mod:`vicflow.particles`), or None.
+
+        Assigning particles (or passing them to the constructor) gives the
+        simulation a copy of them.
+        """
+        return self._particles
+
+    @particles.setter
+    def particles(self, value: Particles | None) -> None:
+        if value is None:
+            self._particles = None
+        else:
+            self._attach_particles(value)
+
+    def _attach_particles(self, particles: Particles) -> None:
+        if not isinstance(particles, Particles):
+            raise TypeError(f"particles must be a vicflow.particles.Particles, got {particles!r}")
+        self._particles = particles._copy_to(self.backend, self.grid)
 
     @property
     def u(self):
@@ -638,6 +682,7 @@ class Simulation:
         b, g, h = self.backend, self.grid, self.grid.h
         walled = any(g.walls)
         w, rho, color = self._vorticity, self._density, self._color
+        u_start, v_start = self._u, self._v  # for the particles
         jump = False
         if self.sources:
             w, rho, color, jump = self._add_sources(dt, w, rho, color)
@@ -695,6 +740,10 @@ class Simulation:
             # the velocity before the jump is no reference for the one after it
             self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
+        if self._particles is not None:
+            self._particles._move(
+                u_start, v_start, self._u, self._v, dt, self.gravity, self._obstacle
+            )
         self.time += dt
         self.step_count += 1
         self.last_dt = dt
@@ -892,7 +941,9 @@ class Simulation:
             saved_from["torch"] = torch.__version__
         header = {
             "format": FILE_FORMAT,
-            "format_version": 2 if self._obstacle is not None or any(g.open) else 1,
+            "format_version": 2
+            if self._obstacle is not None or any(g.open) or self._particles is not None
+            else 1,
             "vicflow_version": __version__,
             "grid": {
                 "nx": int(g.nx),
@@ -921,6 +972,8 @@ class Simulation:
                 None if partial is None else [float(c) for c in b.to_numpy(partial)]
             )
         arrays = dict(self._fields())
+        if self._particles is not None:
+            arrays.update(self._particles._arrays())
         if self._u_prev is not None:
             arrays["u_prev"], arrays["v_prev"] = self._u_prev, self._v_prev
         path = Path(path)
@@ -1006,6 +1059,8 @@ class Simulation:
         except (TypeError, ValueError) as e:
             raise ValueError(f"{path}: bad grid in the header: {e}") from e
         for name, a in arrays.items():
+            if name in PARTICLE_ARRAYS:
+                continue  # checked by Particles._from_arrays
             ok = (
                 a.ndim == 3 and len(a) > 0 and a.shape[1:] == grid.shape
                 if name == "color"
@@ -1015,13 +1070,20 @@ class Simulation:
                 raise ValueError(f"{path}: {name} has shape {a.shape}, grid is {grid.shape}")
         params = _parameters_v1(header["parameters"], path)
         if "density" not in arrays:  # the constructor rejects them without a density
-            del params["buoyancy"], params["gravity"]
+            del params["buoyancy"]
+            if "particle_position" not in arrays:  # the particles' settling direction
+                del params["gravity"]
+        if "particle_position" not in arrays and any(n in arrays for n in PARTICLE_ARRAYS):
+            raise ValueError(f"{path}: malformed particles: no particle_position")
         sim = cls(
             grid,
             arrays["vorticity"],
             density=arrays.get("density"),
             color=arrays.get("color"),
             obstacle=arrays.get("obstacle"),
+            particles=(
+                Particles._from_arrays(arrays, path) if "particle_position" in arrays else None
+            ),
             backend=backend,
             device=device,
             dtype=dtype,

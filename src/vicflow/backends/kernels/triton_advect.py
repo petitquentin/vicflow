@@ -185,6 +185,70 @@ def _advect_kernel(
         tl.store(out + f * n64 + offs, val, mask=mask)
 
 
+# m (the particle count) may be 1: Triton would make it a constant without .to()
+@triton.jit(do_not_specialize=["m"])
+def _sample_kernel(
+    fields,  # (n_fields, nx, ny)
+    px,  # (m,) positions in grid-index units
+    py,
+    out,  # (n_fields, m)
+    nx,
+    ny,
+    m,
+    N_FIELDS: tl.constexpr,
+    WX: tl.constexpr,
+    WY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    mask = offs < m
+    x = tl.load(px + offs, mask=mask, other=0.0)
+    y = tl.load(py + offs, mask=mask, other=0.0)
+    fx = tl.floor(x)
+    fy = tl.floor(y)
+    ix = fx.to(tl.int32)
+    iy = fy.to(tl.int32)
+    n64 = (nx * ny).to(tl.int64)
+    m64 = m.to(tl.int64)
+    for f in tl.static_range(N_FIELDS):
+        val = _interp(fields + f * n64, ix, iy, x - fx, y - fy, nx, ny, WX, WY)
+        tl.store(out + f * m64 + offs, val, mask=mask)
+
+
+def sample(
+    fields: torch.Tensor,
+    px: torch.Tensor,
+    py: torch.Tensor,
+    boundaries: tuple = ("periodic", "periodic"),
+) -> torch.Tensor:
+    """M4' interpolation of contiguous float32 fields ``(k, nx, ny)`` at positions
+    ``px, py`` (grid-index units, any shape): ``(k, *px.shape)``."""
+    k, nx, ny = fields.shape
+    if nx * ny >= 2**31:
+        raise ValueError(f"grid too large for 32-bit indices: {nx}x{ny}")
+    fields = fields.contiguous()
+    shape = px.shape
+    px, py = px.reshape(-1).contiguous(), py.reshape(-1).contiguous()
+    m = px.numel()
+    out = torch.empty((k, m), dtype=fields.dtype, device=fields.device)
+    if m:
+        with torch.cuda.device(fields.device):
+            _sample_kernel[(triton.cdiv(m, BLOCK),)](
+                fields,
+                px,
+                py,
+                out,
+                nx,
+                ny,
+                m,
+                N_FIELDS=k,
+                WX=MODES[boundary_kind(boundaries[0])],
+                WY=MODES[boundary_kind(boundaries[1])],
+                BLOCK=BLOCK,
+            )
+    return out.reshape(k, *shape)
+
+
 def advect(
     fields: torch.Tensor,
     vel_now: tuple[torch.Tensor, torch.Tensor],
