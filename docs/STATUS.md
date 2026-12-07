@@ -1,6 +1,6 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-06. Update this file at the end of every work session:
+*Last updated: 2026-12-07. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
@@ -101,7 +101,8 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
+Nothing. 2026-12-07: recipes with a Courant-based step and step 4 (open boundaries,
+obstacles) merged into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
 `main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
 environment). Save/resume, `SimulationDiverged`, sources, callbacks and `frames`, `colorize`,
 image resampling. Checked before: ruff, `uv lock --check`, M5 565 tests + 1 skip (also from the
@@ -133,8 +134,59 @@ limited). Remaining:
 1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`, PR `dev` → `main`, tag
    `v0.2.0`, published, `pip install` from PyPI checked.
 
-Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
-`courant`, recipes with a Courant-based step, then step 4 below.
+Afterwards (done 2026-12-07): recipes with a Courant-based step, then step 4 (sections below).
+
+## Open boundaries and obstacles (step 4), merged into `dev` in `496209e` (2026-12-07)
+
+Branch `feat/open-boundaries`: `605d460` feature, `0fdb7de` review fixes.
+- `Grid(..., "open")`: `n + 1` nodes; `Grid.open`, `.bounded`, `.boundaries`. Poisson
+  (`poisson.py`): free-space solve, exact for the 5-point system, as one FFT of a zero-padded
+  grid (Hockney–Eastwood). Both axes open: lattice Green's function, by quadrature for
+  `max(|m|, |n|) <= 48` (composite Gauss, 0.04 s) and Martinsson & Rodin's expansion to r⁻⁴
+  beyond (agree to 1.5e-11). One axis open: per mode of the other axis (FFT or odd extension),
+  the closed-form line Green's function `r^|m| / (1/r - r)` (`-|m|/2` for the mean mode). Any
+  combination with periodic and walled axes. Tests: a vorticity in a larger window gives the
+  same ψ and velocity to 1e-13 (all 5 combinations, past the quadrature radius); Lamb–Oseen
+  converges at order 2. `"spectral"` and `vic2d_mean_flow` rejected on open grids.
+- Beyond open edges, the vorticity is zero (advection and diffusion: a per-field mode,
+  `zero_outside`, in NumPy, torch, Metal and Triton); density, color and velocity take the
+  edge values (clamped indices, zero-flux diffusion). The review found that reading the edge
+  value for the vorticity fed vorticity on an inflow edge in at every step (circulation ×7).
+- Obstacles, `Simulation(obstacle=chi)` (`obstacles.py`): Brinkman penalization, one
+  correction per step: after each solve `u *= 1 - chi`, and `-curl(chi u)` is added at the
+  start of the next step. No extra Poisson solve (vic2d iterates up to 100). The fluid slips
+  by about `sqrt(nu dt)` (Stokes' first problem: erf profile within 0.5 % once the face is
+  moved by less than a cell). `sim.obstacle` setter (drops the time-extrapolation history),
+  `scenes.disk`. Density and color are not kept out of the solid (vic2d blocks their
+  diffusion into masks: not done).
+- Forces: `obstacle_impulse()`, the momentum removed since t = 0 (float64 host total plus a
+  device partial sum folded every 64 steps; saved and restored, bit for bit). The first
+  version, `obstacle_force()` = momentum removed in one step / its length, was wrong after
+  short steps (one correction leaves a residual that the next step removes again: ×1.7 at
+  0.5 dt, ×73 at 0.01 dt); the impulse's rate over an interval is right whatever the steps
+  (`frames` vs regular steps: 3 %).
+- Validation, `validation/cylinder_wake.py`: cylinder at Re = 140 in an open 1 × 0.5 box,
+  macao (M5 Max, MPS): Cd / St = 1.401 / 0.171 (26 cells per D), 1.350 / 0.179 (51),
+  1.331 / 0.182 (102), against St 0.181 (Williamson 1988) and Cd 1.33–1.35 for Re 100–200
+  (Henderson 1995; his value at 140 not checked). `examples/cylinder.py` (dye bands, Re 1000).
+- Save format 2 (obstacle array, open grids, impulse in the state), written only when needed;
+  format 1 otherwise (0.3.0 reads it; it would silently drop an obstacle, hence format 2).
+- Setup memory for open grids (the symbols are built in float64 on the host): 4.1 GB peak at
+  4096² open on both axes, 1.7 GB with one open axis (README).
+- Tests: 882 + 1 skip on the M5 and on macao; RTX (CUDA, Triton) 881 + 2 skips at `0fdb7de`
+  (the merge only adds the recipes change, which does not touch the kernels).
+
+## Recipes with a Courant-based step, merged into `dev` in `5e2a6a3` (2026-12-07)
+
+Branch `feat/courant-recipes` (`5cb25cc`). `recipes.COURANT = 2`: every recipe passes
+`courant=2` with its former `dt` as the largest step; examples step with `frames`, the README
+runs recipes with `run_until`. Calibration on macao, 2048², color error (rms / std) against
+C = 0.25 a quarter of the way through: C = 0.5: 2–5 %, C = 2: 9–12 %, fixed dt: 9–14 %; later
+the runs differ by their chaos at any step (RT: correlation 0.23 between C = 0.5 and 0.25 at
+t = 3). None blew up. Cost at 2048: 1.5× (stripes), 1.9× (RT), 4.4× (turbulence) the fixed
+steps. Courant numbers the fixed steps reached (M5, max over the run): 1024: stripes 2.6, RT
+2.5, turbulence 5.1; ×2 per doubling. Check: `examples/stripes.py --n 4096` on macao to t = 6,
+stable, 8 min (GPU shared), frames in macao `~/stripes4096/`.
 
 ## Sources, callbacks and frames, merged into `dev` (2026-12-06)
 
@@ -345,8 +397,10 @@ in 1.x, when those effects are wanted.
    vic2d's variable diffusivity (`-tdf`), heat sources (`-qf`), radial gravity (`-rgrav`),
    strong stratification (`-dr`).
 3. **Color**: done, merged into `dev` (`c040135`); see the section above.
-4. **Masks (obstacles), open boundaries, freestream inflow**. Open boundaries: free-space Poisson
-   (Hockney–Eastwood) instead of vic2d's Biot–Savart treecode. Target: flow past a cylinder at Re = 140.
+4. **Masks (obstacles), open boundaries, freestream inflow**: done, merged into `dev`
+   (`496209e`); see the section above. Not done: moving obstacles with their own velocity,
+   vic2d's no-diffusion of scalars into masks, its dynamic masks (`-dm`) and `-mf` image
+   conventions, a channel inflow profile.
 5. **Particles** (vic2d `particles.c`).
 6. **Scene files (TOML) and CLI**, output directory with provenance (scene copy, version, seed),
    rendering separate from simulation, real-time preview.
