@@ -9,6 +9,7 @@ overridden::
     scene = recipes.stripes(1024, seed=19)
     sim = Simulation(**scene, backend="torch")
     sim = Simulation(**{**scene, "viscosity": 1e-7}, backend="torch")
+    sim.run_until(recipes.DURATIONS["stripes"])
 
 ``n`` is the number of cells along the longer side. Lengths, times and the
 random patterns do not depend on it (see ``vicflow.scenes``), so the initial
@@ -16,12 +17,19 @@ fields are the same at every resolution. A coarse run previews a fine one
 while the flow is young, then the two drift apart, as turbulent flows do:
 between 256 and 1024 cells, the colors stay correlated above 0.9 up to
 t = 1 for ``rayleigh_taylor``, 1.3 for ``turbulence`` and 6 for ``stripes``.
-The time step is fixed in time units, so a finer grid moves more cells per
-step. The viscosity and diffusivities scale with the cell size, so a finer
-grid also shows finer detail.
+The viscosity and diffusivities scale with the cell size, so a finer grid
+also shows finer detail.
 
-``DURATIONS`` gives the time each recipe was tested to:
-``sim.run(round(recipes.DURATIONS["stripes"] / sim.dt))``.
+The time step follows the flow (``courant``): the fastest fluid moves at
+most ``COURANT`` cells per step, the same at every resolution, so the
+accuracy of a step does not depend on it either; ``dt`` is the largest step,
+reached on coarse grids and while the flow is slow. A finer grid takes more
+steps: about twice as many each time the grid doubles, once the flow is
+fast. (Up to version 0.3, ``dt`` was fixed, so a finer grid moved more
+cells per step: up to 20 for ``stripes`` at 8192.) Steps vary, so run to a
+time rather than a number of steps: ``DURATIONS`` gives the time each recipe
+was tested to, ``sim.run_until(recipes.DURATIONS["stripes"])``, and
+``sim.frames(interval, until)`` gives evenly spaced images.
 
 This module is experimental: recipes may still be adjusted between minor
 versions, which changes the images they make.
@@ -34,6 +42,17 @@ import numpy as np
 from . import scenes
 from .grid import Grid
 from .scenes import PaletteLike
+
+COURANT = 2.0
+"""Cells per step of the fastest fluid in every recipe (``Simulation(courant=)``).
+
+Chosen on 2048^2 runs of each recipe against a reference at 0.25. A quarter
+of the way through, before the flows' own chaos takes over, the color
+differs from the reference by 9-12 % (rms over std) at 2, against 2-5 % at
+0.5 and 9-14 % with the fixed steps of version 0.3, which 2 costs 1.5 to 4.4
+times as many steps as. Later, the runs differ by their chaos at any step.
+None blew up.
+"""
 
 
 def _seeds(seed, count: int) -> list[np.random.SeedSequence]:
@@ -71,6 +90,7 @@ def stripes(
         "diffusivity": nu,
         "color_diffusivity": nu,
         "dt": 4.0 / 1024,
+        "courant": COURANT,
     }
 
 
@@ -108,6 +128,7 @@ def rayleigh_taylor(
         "diffusivity": 1e-3 * grid.h,
         "color_diffusivity": 1e-3 * grid.h,
         "dt": 0.002,
+        "courant": COURANT,
     }
 
 
@@ -136,6 +157,7 @@ def turbulence(
         "viscosity": 1e-3 * grid.h,
         "color_diffusivity": 1e-3 * grid.h,
         "dt": 0.005,
+        "courant": COURANT,
     }
 
 

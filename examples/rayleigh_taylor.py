@@ -23,10 +23,8 @@ args = ap.parse_args()
 
 options = {"palette": args.palette} if args.palette else {}
 sim = Simulation(**recipes.rayleigh_taylor(args.n, seed=args.seed, **options), backend=args.backend)
-steps = round(recipes.DURATIONS["rayleigh_taylor"] / sim.dt / args.frames)
+duration = recipes.DURATIONS["rayleigh_taylor"]
 args.out.mkdir(parents=True, exist_ok=True)
-for frame in range(args.frames + 1):
-    if frame:
-        sim.run(steps)
+for frame in sim.frames(duration / args.frames, until=duration):
     write_image(args.out / f"rayleigh_taylor{args.n}_{frame:03d}.png", sim.color, bits=16)
     print(f"t = {sim.time:.2f}, max speed {sim.max_speed():.3f}", flush=True)
