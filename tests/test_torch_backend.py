@@ -141,7 +141,7 @@ def test_torch_cpu_float64_reproduces_numpy_with_open_boundaries_and_obstacles(g
     for name in ("vorticity", "u", "v", "density", "color"):
         a, b = sim.to_numpy(getattr(sim, name)), getattr(ref, name)
         np.testing.assert_allclose(a, b, rtol=0, atol=1e-10, err_msg=name)
-    np.testing.assert_allclose(sim.obstacle_force(), ref.obstacle_force(), rtol=1e-10)
+    np.testing.assert_allclose(sim.obstacle_impulse(), ref.obstacle_impulse(), rtol=1e-10)
 
 
 @pytest.mark.skipif(ACCELERATOR is None, reason="no GPU (CUDA or MPS) available")

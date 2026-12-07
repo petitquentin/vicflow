@@ -19,7 +19,7 @@ class NumpyBackend:
     def __init__(self, grid: Grid, poisson: Scheme, dtype=None) -> None:
         self.dtype = np.dtype(np.float64 if dtype is None else dtype)
         self.grid = grid
-        self._poisson = Poisson(grid, poisson)
+        self._poisson = Poisson(grid, poisson, streamfunction=False)
 
     def asarray(self, a) -> np.ndarray:
         return np.array(a, dtype=self.dtype)
@@ -52,9 +52,23 @@ class NumpyBackend:
     def velocity(self, omega):
         return self._poisson.velocity(omega)
 
-    def diffuse(self, field, nu, dt, h):
-        return _diffusion.diffuse(field, nu, dt, h, self.grid.boundaries)
+    def diffuse(self, field, nu, dt, h, zero_outside=False):
+        return _diffusion.diffuse(field, nu, dt, h, self.grid.boundaries, zero_outside)
 
-    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
+    def advect(
+        self,
+        fields,
+        u,
+        v,
+        dt,
+        h,
+        u_prev=None,
+        v_prev=None,
+        limit_from=None,
+        dt_prev=None,
+        zero_outside=0,
+    ):
         bounds = self.grid.boundaries
-        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, bounds, limit_from, dt_prev)
+        return _advect.advect(
+            fields, u, v, dt, h, u_prev, v_prev, bounds, limit_from, dt_prev, zero_outside
+        )

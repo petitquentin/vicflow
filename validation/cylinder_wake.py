@@ -6,8 +6,9 @@ stream U = 1. The box is open on all sides: the velocity is that of the
 unbounded plane, with no blockage. The obstacle is penalized (``obstacle=``)
 with an edge smoothed over one cell each way. A small vortex added at
 t = 0.3 starts the shedding early. Forces come from
-``Simulation.obstacle_force``; the Strouhal number from the period of the
-lift, both averaged over the second half of the run.
+``Simulation.obstacle_impulse`` (the mean drag is its change over the second
+half of the run divided by the time); the Strouhal number from the period of
+the lift, each step's change of the impulse over its length.
 
     python validation/cylinder_wake.py --n 1024 [--re 140] [--until 8]
 
@@ -26,6 +27,10 @@ i.e. 160 D / U):
     n      D / h   steps    Cd      St
     512    26      11323    1.401   0.171
     1024   51      22527    1.350   0.179
+    2048   102     44949    1.331   0.182
+
+Both converge to the reference values (St within 0.6 % of Williamson's
+fit at the finest grid).
 """
 
 from __future__ import annotations
@@ -63,7 +68,7 @@ sim = Simulation(
 )
 kick = 20 * np.exp(-((x - cx - 0.06) ** 2 + (y - cy - 0.02) ** 2) / 0.01**2)
 
-t, fx, fy = [], [], []
+t, px, py = [0.0], [0.0], [0.0]
 start = time.time()
 kicked = False
 while sim.time < args.until:
@@ -71,11 +76,16 @@ while sim.time < args.until:
     if not kicked and sim.time > 0.3:
         sim.vorticity = sim.to_numpy(sim.vorticity) + kick
         kicked = True
-    f = sim.obstacle_force()
+    p = sim.obstacle_impulse()
     t.append(sim.time)
-    fx.append(f[0])
-    fy.append(f[1])
-t, cd, cl = np.array(t), 2 * np.array(fx) / (U**2 * D), 2 * np.array(fy) / (U**2 * D)
+    px.append(p[0])
+    py.append(p[1])
+t, px, py = np.array(t), np.array(px), np.array(py)
+# each step's force (for the lift's period), and the impulse at the start of the average
+dt = np.diff(t)
+t, cd, cl = t[1:], 2 * np.diff(px) / dt / (U**2 * D), 2 * np.diff(py) / dt / (U**2 * D)
+half = np.searchsorted(t, args.until / 2)
+mean_cd = 2 * (px[-1] - px[half]) / (t[-1] - t[half - 1]) / (U**2 * D)
 
 late = t > args.until / 2
 s = np.sign(cl[late])
@@ -83,7 +93,7 @@ up = t[late][1:][(s[1:] > 0) & (s[:-1] <= 0)]  # upward zero crossings of the li
 strouhal = (len(up) - 1) / (up[-1] - up[0]) * D / U if len(up) > 2 else float("nan")
 print(
     f"n = {args.n} (D/h = {D / grid.h:.0f}), Re = {args.re:g}: {sim.step_count} steps in "
-    f"{time.time() - start:.0f} s; Cd = {cd[late].mean():.3f}, "
+    f"{time.time() - start:.0f} s; Cd = {mean_cd:.3f}, "
     f"Cl amplitude = {0.5 * np.ptp(cl[late]):.3f}, St = {strouhal:.4f} "
     f"(Williamson: {0.2175 - 5.1064 / args.re:.4f})"
 )

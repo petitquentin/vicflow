@@ -23,9 +23,13 @@ finite permeability): for accurate forces, keep ``sqrt(nu dt)`` below a
 cell. Smoothing the edge of
 ``chi`` over a cell or two avoids a staircase surface.
 
-The force the fluid exerts on the obstacle (per unit density) is the
-momentum the correction removes, divided by the time over which it built up:
-``sum(chi u) h^2 / dt``.
+The force the fluid exerts on the obstacle (per unit density) is the rate
+at which the corrections remove momentum, ``sum(chi u) h^2`` per step. One
+correction does not leave ``u = 0`` in the solid after the next solve (the
+Poisson solve gives back only the part of ``-chi u`` that has a curl), so
+part of what a step removes is left over from earlier steps: the removed
+momentum divided by the length of one step is wrong after a short step, and
+only its sum over many steps, divided by their total time, is a force.
 """
 
 from __future__ import annotations

@@ -13,12 +13,14 @@ change the API or the default results.
   is free-space (the lattice Green's function of the 5-point Laplacian,
   by FFT on a zero-padded grid), exact for the discrete system, with any
   combination of open, periodic and walled axes. A `freestream` may cross
-  open edges; inflow carries the edge values, outflow leaves. `Grid.open`,
+  open edges; there is no vorticity outside, density and color flow in
+  with their edge values, and what flows out leaves. `Grid.open`,
   `Grid.bounded` and `Grid.boundaries`.
 - Obstacles: `Simulation(obstacle=chi)`, a solid fraction on the nodes, by
   Brinkman penalization (one correction per step, no extra Poisson solve);
-  `sim.obstacle` can be replaced between steps; `sim.obstacle_force()` gives
-  drag and lift. `scenes.disk` makes a round obstacle with a smoothed edge.
+  `sim.obstacle` can be replaced between steps; `sim.obstacle_impulse()`, the
+  momentum taken from the fluid, gives the mean drag and lift between two
+  times. `scenes.disk` makes a round obstacle with a smoothed edge.
 - `validation/cylinder_wake.py`: flow past a cylinder at Re = 140 (Strouhal
   number and drag against the literature).
 - Save files: format 2, written only when a run has an obstacle or an open

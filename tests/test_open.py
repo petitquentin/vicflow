@@ -240,3 +240,36 @@ def test_freestream_across_open_axes_is_allowed():
     )
     np.testing.assert_allclose(sim.u, 0.5)
     np.testing.assert_allclose(sim.v, -0.25)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_vorticity_on_an_inflow_edge_is_not_fed_in(backend):
+    """Beyond an open edge the vorticity is zero: a vortex sitting on the inflow
+    edge is carried in once, not re-injected from its edge value at every step
+    (which multiplied the circulation by 7 here)."""
+    if backend == "torch":
+        pytest.importorskip("torch")
+    grid = Grid(64, 32, "open", "open")
+    x, y = grid.coords()
+    s = 0.04
+    w = np.exp(-(x**2 + (y - 0.25) ** 2) / s**2) / (np.pi * s**2)
+    sim = Simulation(grid, w, viscosity=1e-4, dt=0.005, freestream=(1.0, 0.0), backend=backend)
+    start = float(sim.vorticity.sum()) * grid.h**2
+    circulation = []
+    for t in (0.1, 0.2, 0.5):
+        sim.run_until(t)
+        circulation.append(float(sim.vorticity.sum()) * grid.h**2)
+    assert max(circulation) < 1.05 * start
+    assert circulation[-1] > 0.5 * start  # what was inside is still on its way out
+
+
+def test_vorticity_diffuses_out_through_open_edges():
+    grid = Grid(20, 12, "open", "open")
+    f = np.random.default_rng(3).random(grid.shape)
+    d = second_difference(f, 0, "open", zero_outside=True)
+    np.testing.assert_allclose(d[0], f[1] - 2 * f[0])
+    out = diffuse(f, 0.1, 0.05, grid.h, grid.boundaries, zero_outside=True)
+    assert out.sum() < f.sum()  # lost through the edges
+    np.testing.assert_allclose(
+        diffuse(np.zeros(grid.shape), 0.1, 0.05, grid.h, grid.boundaries, True), 0
+    )

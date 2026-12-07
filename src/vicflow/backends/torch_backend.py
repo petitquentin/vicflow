@@ -107,6 +107,7 @@ def interpolate(
     iy: torch.Tensor | int = 0,
     boundaries: tuple = ("periodic", "periodic"),
     limit_from: int | None = None,
+    zero_outside: int = 0,
 ) -> torch.Tensor:
     """M4' interpolation of fields ``(k, nx, ny)`` at ``(ix + dx, iy + dy)``.
 
@@ -115,7 +116,8 @@ def interpolate(
     nodes keep their precision. With the default ``ix = iy = 0``, ``dx, dy``
     are absolute positions. ``boundaries`` are the axes' boundary types. Fields
     ``limit_from`` onwards are clipped to the range of the 4 nodes of the
-    cell (see vicflow.advect).
+    cell, and the first ``zero_outside`` read zero beyond open boundaries
+    (see vicflow.advect).
     """
     if limit_from is not None and limit_from < 0:
         raise ValueError(f"limit_from must be >= 0, got {limit_from}")
@@ -127,21 +129,34 @@ def interpolate(
     wy = m4p_weights(dy - fy)
     x0 = ix + fx.to(torch.int64) - 1
     y0 = iy + fy.to(torch.int64) - 1
-    cols = [node_index(y0 + b, ny, boundaries[1]) for b in range(4)]
+    kinds = [boundary_kind(b) for b in boundaries]
+    rows = [node_index(x0 + a, nx, kinds[0]) * ny for a in range(4)]
+    cols = [node_index(y0 + b, ny, kinds[1]) for b in range(4)]
+    zeroed = zero_outside > 0 and "open" in kinds
+
+    def inside(a, b):
+        """Whether the stencil node (x0 + a, y0 + b) is in the domain along open axes."""
+        ok = torch.ones_like(x0, dtype=torch.bool)
+        if kinds[0] == "open":
+            ok = ok & (x0 + a >= 0) & (x0 + a < nx)
+        if kinds[1] == "open":
+            ok = ok & (y0 + b >= 0) & (y0 + b < ny)
+        return ok
+
+    def node(a, b, f=flat):
+        v = f[:, rows[a] + cols[b]]
+        if zeroed and f is flat:
+            v = v.clone()
+            v[:zero_outside] *= inside(a, b)
+        return v
 
     out = torch.zeros((k, *dx.shape), dtype=fields.dtype, device=fields.device)
     for a in range(4):
-        row = node_index(x0 + a, nx, boundaries[0]) * ny
         for b in range(4):
-            out += (wx[a] * wy[b]) * flat[:, row + cols[b]]
+            out += (wx[a] * wy[b]) * node(a, b)
 
     if limit_from is not None and limit_from < k:
-        lim = flat[limit_from:]
-        corners = [
-            lim[:, node_index(x0 + a, nx, boundaries[0]) * ny + cols[b]]
-            for a in (1, 2)
-            for b in (1, 2)
-        ]
+        corners = [node(a, b)[limit_from:] for a in (1, 2) for b in (1, 2)]
         lo = torch.minimum(torch.minimum(corners[0], corners[1]), torch.minimum(*corners[2:]))
         hi = torch.maximum(torch.maximum(corners[0], corners[1]), torch.maximum(*corners[2:]))
         out[limit_from:] = torch.clamp(out[limit_from:], lo, hi)
@@ -156,7 +171,9 @@ def odd_extension(f: torch.Tensor, axis: int) -> torch.Tensor:
     return torch.cat([zero, inner, zero, -inner.flip(0)]).movedim(0, axis)
 
 
-def second_difference(f: torch.Tensor, axis: int, boundary) -> torch.Tensor:
+def second_difference(
+    f: torch.Tensor, axis: int, boundary, zero_outside: bool = False
+) -> torch.Tensor:
     """See vicflow.diffusion.second_difference."""
     kind = boundary_kind(boundary)
     if kind == "periodic":
@@ -168,8 +185,9 @@ def second_difference(f: torch.Tensor, axis: int, boundary) -> torch.Tensor:
         d[0] = -g[2] + 6 * g[1] - 5 * g[0]
         d[-1] = -g[-3] + 6 * g[-2] - 5 * g[-1]
     else:
-        d[0] = g[1] - g[0]
-        d[-1] = g[-2] - g[-1]
+        c = 2 if zero_outside else 1
+        d[0] = g[1] - c * g[0]
+        d[-1] = g[-2] - c * g[-1]
     return d.movedim(0, axis)
 
 
@@ -196,7 +214,7 @@ class TorchBackend:
         self.grid = grid
 
         # Fourier symbols: computed in float64 by the NumPy solver, then moved over
-        ref = Poisson(grid, poisson)
+        ref = Poisson(grid, poisson, streamfunction=False)
         self._extended_shape = ref.extended_shape
         cdtype = torch.complex64 if self.dtype == torch.float32 else torch.complex128
         self._u_sym = torch.as_tensor(ref._u, dtype=cdtype, device=self.device)
@@ -264,12 +282,13 @@ class TorchBackend:
         g = torch.Generator().manual_seed(0)
         rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(8)]
         f0, f1, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]
-        # two fields, the second one limited: both code paths of the kernel
+        # two fields, the first one zero beyond open ends and the second one
+        # limited: every code path of the kernel
         args = (torch.stack([f0, f1]), (u, v), (u1, v1), (u2, v2), 1.5)  # up to ~2 cells
         bounds = self.grid.boundaries  # the variant this backend will use
-        out = kernel(*args, bounds, 1)
+        out = kernel(*args, bounds, 1, 1)
         ix, iy = torch.meshgrid(torch.arange(nx), torch.arange(ny), indexing="ij")
-        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), bounds, 1)
+        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), bounds, 1, 1)
         return float((out - ref).abs().max() / ref.abs().max())
 
     def _on_device_float32(self, *tensors) -> bool:
@@ -350,7 +369,9 @@ class TorchBackend:
         v = torch.fft.irfft2(w * self._v_sym, s=self._extended_shape)[:nx, :ny]
         return u.contiguous(), v.contiguous()
 
-    def diffuse(self, field: torch.Tensor, nu: float, dt: float, h: float) -> torch.Tensor:
+    def diffuse(
+        self, field: torch.Tensor, nu: float, dt: float, h: float, zero_outside: bool = False
+    ) -> torch.Tensor:
         if nu <= 0:
             return field.clone()
         mult = dt * nu / h**2
@@ -360,7 +381,10 @@ class TorchBackend:
         bx, by = self.grid.boundaries
         ax = f.dim() - 2  # the x axis: fields may be stacked, (k, nx, ny)
         for _ in range(nsub):
-            f += m * (second_difference(f, ax, bx) + second_difference(f, ax + 1, by))
+            f += m * (
+                second_difference(f, ax, bx, zero_outside)
+                + second_difference(f, ax + 1, by, zero_outside)
+            )
         return f
 
     def _advect_pytorch(
@@ -374,12 +398,14 @@ class TorchBackend:
         iy: torch.Tensor | None = None,
         boundaries: tuple | None = None,
         limit_from: int | None = None,
+        zero_outside: int = 0,
     ) -> torch.Tensor:
         """RK4 backtrace from every node, then M4' interpolation of the fields.
 
         Same arguments as the fused kernels: velocities at t, t + dt/2 and
-        t + dt, ``s = dt / h``, and the first limited field. Works with
-        displacements from the nodes.
+        t + dt, ``s = dt / h``, the first limited field and the number of
+        fields that are zero beyond open ends. Works with displacements from
+        the nodes.
         """
         if ix is None or iy is None:
             ix, iy = self._ix, self._iy
@@ -392,9 +418,21 @@ class TorchBackend:
         k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy, boundaries)
         dx = -s * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6
         dy = -s * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
-        return interpolate(fields, dx, dy, ix, iy, boundaries, limit_from)
+        return interpolate(fields, dx, dy, ix, iy, boundaries, limit_from, zero_outside)
 
-    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
+    def advect(
+        self,
+        fields,
+        u,
+        v,
+        dt,
+        h,
+        u_prev=None,
+        v_prev=None,
+        limit_from=None,
+        dt_prev=None,
+        zero_outside=0,
+    ):
         vel_now = (u, v)
         if u_prev is None or v_prev is None:
             vel_mid = vel_end = vel_now
@@ -404,7 +442,15 @@ class TorchBackend:
             vel_mid, vel_end = (u_mid, v_mid), (u_end, v_end)
         if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
             s, bounds = dt / h, self.grid.boundaries
-            return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, bounds, limit_from)
+            return self._fused_advect(
+                fields, vel_now, vel_mid, vel_end, s, bounds, limit_from, zero_outside
+            )
         return self._advect_pytorch(
-            fields, vel_now, vel_mid, vel_end, dt / h, limit_from=limit_from
+            fields,
+            vel_now,
+            vel_mid,
+            vel_end,
+            dt / h,
+            limit_from=limit_from,
+            zero_outside=zero_outside,
         )

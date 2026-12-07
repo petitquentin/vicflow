@@ -7,6 +7,7 @@ import pytest
 
 from vicflow import Grid, Simulation
 from vicflow.obstacles import curl
+from vicflow.solver import IMPULSE_FOLD
 
 
 def slab(grid: Grid, y0: float, y1: float) -> np.ndarray:
@@ -65,21 +66,57 @@ def test_velocity_vanishes_in_the_solid_and_the_flow_goes_around():
     assert np.abs(sim.u[(1 - chi) < 0.5]).max() < 0.2  # slow across the edge
     # symmetric about the cylinder's axis: no lift, drag downstream
     np.testing.assert_allclose(sim.vorticity[:, ::-1], -sim.vorticity, atol=1e-9)
-    fx, fy = sim.obstacle_force()
-    assert fx > 0 and abs(fy) < 1e-9 * fx
+    px, py = sim.obstacle_impulse()
+    assert px > 0 and abs(py) < 1e-9 * px
 
 
-def test_obstacle_force_is_the_momentum_removed():
-    grid = Grid(32, 32, "open", "open")
-    chi = disk(grid, (0.5, 0.5), 0.15)
-    sim = Simulation(
-        grid, np.zeros(grid.shape), viscosity=1e-3, dt=0.01, freestream=(1, 0), obstacle=chi
+def cylinder_in_a_stream(**kw):
+    grid = Grid(64, 32, "open", "open")
+    chi = disk(grid, (0.25, 0.25), 0.05)
+    return Simulation(
+        grid,
+        np.zeros(grid.shape),
+        viscosity=2.5e-3,
+        dt=0.004,
+        freestream=(1, 0),
+        obstacle=chi,
+        **kw,
     )
-    with pytest.raises(ValueError, match="no step"):
-        sim.obstacle_force()
-    sim.step()
-    fx, _ = sim.obstacle_force()
-    assert fx == pytest.approx(sim._u_solid.sum() * grid.h**2 / 0.01)
+
+
+def test_obstacle_impulse_is_the_momentum_removed():
+    sim = cylinder_in_a_stream()
+    assert sim.obstacle_impulse() == (0.0, 0.0)
+    removed = 0.0
+    for _ in range(IMPULSE_FOLD + 5):  # across a fold onto the host total
+        removed += float(sim._u_solid.sum()) * sim.grid.h**2
+        sim.step()
+    assert sim.obstacle_impulse()[0] == pytest.approx(removed, rel=1e-12)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_the_mean_force_does_not_depend_on_the_steps(backend):
+    """Short steps (the ends of run_until and frames) remove left-over momentum
+    again, so the momentum removed over one step, divided by its length, is no
+    force; the impulse's rate over an interval is."""
+    if backend == "torch":
+        pytest.importorskip("torch")
+
+    def mean_drag(sim, interval):
+        impulse = []
+        for t in (0.3, 0.6):
+            if interval:
+                for _ in sim.frames(interval, until=t):
+                    pass
+            sim.run_until(t)
+            impulse.append(sim.obstacle_impulse()[0])
+        return (impulse[1] - impulse[0]) / 0.3, sim.step_count
+
+    regular, steps = mean_drag(cylinder_in_a_stream(backend=backend), None)
+    ragged, more = mean_drag(cylinder_in_a_stream(backend=backend), 0.0137)
+    assert more > steps + 20  # most frames end on a short step
+    assert regular > 0
+    assert ragged == pytest.approx(regular, rel=0.03)
 
 
 def test_curl_of_a_linear_shear():
@@ -103,7 +140,7 @@ def test_obstacle_is_checked():
     with pytest.raises(ValueError, match="no obstacle"):
         sim.obstacle = np.zeros(grid.shape)
     with pytest.raises(ValueError, match="no obstacle"):
-        sim.obstacle_force()
+        sim.obstacle_impulse()
 
 
 def test_assigning_the_obstacle_updates_the_velocity():

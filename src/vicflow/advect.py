@@ -16,9 +16,12 @@ Positions are expressed in grid-index units: node ``(i, j)`` is at ``(i, j)``.
 Near a wall, the interpolation stencil reaches past the wall: like vic2d,
 it reads the mirror nodes instead (``-i`` for ``i < 0``), which interpolates
 the field's even extension across the wall. Departure points outside the
-domain are handled the same way. Beyond an open boundary, it reads the edge
-node instead: the fields are extended by their edge values (zero gradient),
-so what flows in through an open boundary is what sits on its edge.
+domain are handled the same way. Beyond an open boundary, the scalars are
+extended by their edge values (zero gradient), so what flows in through an
+open boundary is what sits on its edge, while the vorticity reads zero there:
+there is none outside the domain (the Poisson solve assumes so), and an edge
+value carried in would feed new vorticity into the flow for as long as it
+lasts.
 
 M4' is not monotone: at a sharp front (a density interface, a dye edge) it
 overshoots, creating values outside the field's range that grow into grid-
@@ -81,6 +84,7 @@ def interpolate(
     py: np.ndarray,
     boundaries: tuple = ("periodic", "periodic"),
     limit_from: int | None = None,
+    zero_outside: int = 0,
 ) -> np.ndarray:
     """Interpolate fields at arbitrary positions.
 
@@ -88,7 +92,9 @@ def interpolate(
     grid-index units, of any common shape. ``boundaries`` are the boundary
     types of the x and y axes (see :func:`node_index`). Fields ``limit_from``
     onwards are clipped to the range of the 4 nodes around each position
-    (none by default). Returns shape ``(k, *px.shape)``.
+    (none by default). The first ``zero_outside`` fields read zero beyond
+    open boundaries instead of their edge values. Returns shape
+    ``(k, *px.shape)``.
     """
     if limit_from is not None and limit_from < 0:
         raise ValueError(f"limit_from must be >= 0, got {limit_from}")
@@ -99,23 +105,30 @@ def interpolate(
     wy = m4p_weights(py - fy)
     ix = fx.astype(np.intp) - 1
     iy = fy.astype(np.intp) - 1
+    kinds = [boundary_kind(b) for b in boundaries]
+    zeroed = zero_outside > 0 and "open" in kinds
+
+    def node(a, b):
+        """The fields at the stencil node (ix + a, iy + b)."""
+        i, j = ix + a, iy + b
+        f = fields[:, node_index(i, nx, kinds[0]), node_index(j, ny, kinds[1])]
+        if zeroed:
+            inside = np.ones(np.shape(i), dtype=bool)
+            if kinds[0] == "open":
+                inside &= (i >= 0) & (i < nx)
+            if kinds[1] == "open":
+                inside &= (j >= 0) & (j < ny)
+            f[:zero_outside] *= inside  # f is a copy (fancy indexing)
+        return f
 
     out = np.zeros((fields.shape[0], *px.shape), dtype=fields.dtype)
     for a in range(4):
-        xa = node_index(ix + a, nx, boundaries[0])
         for b in range(4):
-            yb = node_index(iy + b, ny, boundaries[1])
-            out += (wx[a] * wy[b]) * fields[:, xa, yb]
+            out += (wx[a] * wy[b]) * node(a, b)
 
     if limit_from is not None and limit_from < fields.shape[0]:
         lim = slice(limit_from, None)
-        corners = [
-            fields[
-                lim, node_index(ix + a, nx, boundaries[0]), node_index(iy + b, ny, boundaries[1])
-            ]
-            for a in (1, 2)
-            for b in (1, 2)
-        ]
+        corners = [node(a, b)[lim] for a in (1, 2) for b in (1, 2)]
         lo = np.minimum.reduce(corners)
         hi = np.maximum.reduce(corners)
         out[lim] = np.clip(out[lim], lo, hi)
@@ -186,11 +199,14 @@ def advect(
     boundaries: tuple = ("periodic", "periodic"),
     limit_from: int | None = None,
     dt_prev: float | None = None,
+    zero_outside: int = 0,
 ) -> np.ndarray:
     """Advect fields of shape ``(k, nx, ny)`` by one time step.
 
     See ``backtrace_rk4`` for the meaning of ``u_prev, v_prev, dt_prev``, and
-    ``interpolate`` for ``limit_from``. The velocity is never limited.
+    ``interpolate`` for ``limit_from`` and ``zero_outside`` (the vorticity:
+    1). The velocity is never limited, and extended by its edge values
+    beyond open boundaries.
     """
     px, py = backtrace_rk4(u, v, dt, h, u_prev, v_prev, boundaries, dt_prev)
-    return interpolate(fields, px, py, boundaries, limit_from)
+    return interpolate(fields, px, py, boundaries, limit_from, zero_outside)

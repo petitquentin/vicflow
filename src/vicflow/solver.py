@@ -36,6 +36,9 @@ SHORT_STEP = 0.25
 MAX_EXTRAPOLATION = 4.0
 # run_until ends without stepping when less than this fraction of a step remains
 LEFTOVER = 1e-9
+# the momentum an obstacle removes is summed on the device, and added to a
+# float64 total on the host every this many steps (one read back each time)
+IMPULSE_FOLD = 64
 
 
 # save files: an npz archive whose "header" entry is a JSON string
@@ -245,10 +248,11 @@ class Simulation:
     Open axes (``Grid(..., x_boundary="open")``) are a window on an
     unbounded plane: the velocity is that of the vorticity inside the window
     alone, with no condition on the edges, and fluid flows freely in and out
-    (a ``freestream`` may cross them). What flows in carries the values on
-    the edge (zero gradient), and what flows out is gone: no vorticity is
-    assumed outside, so vortices crossing the edge fade from the solution
-    as they leave. vic2d's ``-open`` is open on every side, with another
+    (a ``freestream`` may cross them). There is no vorticity outside: what
+    flows in has none, and vortices crossing an edge fade from the solution
+    as they leave. The density and the color that flow in take the values
+    on the edge (zero gradient), so color bands on the inflow side keep
+    feeding in. vic2d's ``-open`` is open on every side, with another
     method (a treecode for the edge values); here any axis can be open, and
     the other one periodic or walled (a channel). ``vic2d_mean_flow`` and
     the ``"spectral"`` Poisson scheme need periodic or walled axes.
@@ -260,8 +264,10 @@ class Simulation:
     multiplied by ``1 - obstacle``, so ``u`` and ``v`` vanish in the solid,
     and the vorticity this removes enters the next step: no extra Poisson
     solve. The fluid slips slightly along the surface, by about
-    ``sqrt(viscosity * dt)``. :meth:`obstacle_force` gives the drag and
+    ``sqrt(viscosity * dt)``. :meth:`obstacle_impulse` gives the drag and
     lift. The density and color are left as they are inside the solid.
+    Replacing ``sim.obstacle`` between steps moves it (the velocity is
+    recomputed, and the next step does not extrapolate it in time).
     vic2d's masks (``-m``, ``-mf``) iterate the same correction with up to
     100 Poisson solves per step.
 
@@ -449,6 +455,10 @@ class Simulation:
         self._obstacle = None if obstacle is None else self.backend.asarray(obstacle)
         # the velocity the obstacle removed at the last solve (chi u, chi v)
         self._u_solid = self._v_solid = None
+        # the sum of chi u, chi v the obstacle took out since time 0 (times h^2:
+        # the impulse): a float64 total, plus a partial sum on the device
+        self._impulse = [0.0, 0.0]
+        self._impulse_partial = None
         self.time = 0.0
         self.step_count = 0
         self.last_dt: float | None = None
@@ -515,6 +525,8 @@ class Simulation:
             raise ValueError("this simulation has no obstacle: pass one to Simulation()")
         check_obstacle(_numpy(value), self.grid.shape)
         self._obstacle = self.backend.asarray(value)
+        # the velocity jumps where the solid moved: no extrapolation across it
+        self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
 
     @property
@@ -632,13 +644,16 @@ class Simulation:
         if self._obstacle is not None:
             # the vorticity of the velocity the obstacle removed: -curl(chi u)
             w = w - b.curl(self._u_solid, self._v_solid)
+            removed = b.stack([self._u_solid.sum(), self._v_solid.sum()])
+            p = self._impulse_partial
+            self._impulse_partial = removed if p is None else p + removed
         if rho is not None:
             w = w + dt * b.baroclinic(rho, self.buoyancy, self.gravity)
         elif walled:
             w = b.asarray(w)  # a copy: the previous state may be held by the caller
         if walled:
             set_wall_vorticity(w, self.u, self.v, g)
-        w = b.diffuse(w, self.viscosity, dt, h)
+        w = b.diffuse(w, self.viscosity, dt, h, zero_outside=True)
         fields = [w]
         if rho is not None:
             fields.append(b.diffuse(rho, self.diffusivity, dt, h))
@@ -650,7 +665,16 @@ class Simulation:
             u_prev, v_prev, dt_prev = self._u_prev, self._v_prev, self._prev_span
         limit_from = LIMIT_FROM[self.limiter]
         fields = b.advect(
-            b.stack(fields), self.u, self.v, dt, h, u_prev, v_prev, limit_from, dt_prev
+            b.stack(fields),
+            self.u,
+            self.v,
+            dt,
+            h,
+            u_prev,
+            v_prev,
+            limit_from,
+            dt_prev,
+            zero_outside=1,  # the vorticity
         )
         w = fields[0]
         if walled:
@@ -675,6 +699,10 @@ class Simulation:
         self.step_count += 1
         self.last_dt = dt
         self._planned_dt = planned
+        if self._impulse_partial is not None and self.step_count % IMPULSE_FOLD == 0:
+            partial = self.backend.to_numpy(self._impulse_partial)
+            self._impulse = [self._impulse[i] + float(partial[i]) for i in (0, 1)]
+            self._impulse_partial = None
         every = self.check_finite_every
         if every and self.step_count % every == 0:
             self.check_finite()
@@ -763,21 +791,26 @@ class Simulation:
             yield k
             k += 1
 
-    def obstacle_force(self) -> tuple[float, float]:
-        """The force of the fluid on the obstacle, per unit density, over the last step.
+    def obstacle_impulse(self) -> tuple[float, float]:
+        """The momentum the obstacle has taken from the fluid since time 0, per unit density.
 
-        The momentum the penalization takes out of the solid at the end of
-        the step, ``sum(chi u) h^2``, divided by the step's length: drag and
-        lift, e.g. ``2 F / (U^2 D)`` for the drag coefficient of a cylinder
-        of diameter ``D`` in a flow of speed ``U``. Reads two values back
-        from the device.
+        Its rate of change is the force of the fluid on the obstacle (drag
+        and lift): ``(p2 - p1) / (t2 - t1)`` between two times is the mean
+        force over that interval, whatever the steps in between, e.g. between
+        two frames. Over each step, the penalization removes ``sum(chi u)
+        h^2`` from the fluid; this is the sum over the steps taken (the first
+        one also stops the fluid that started inside the solid). For the
+        drag coefficient of a cylinder of diameter ``D`` in a flow of speed
+        ``U``: ``2 F / (U^2 D)``. Reads two values back from the device.
         """
         if self._obstacle is None:
             raise ValueError("this simulation has no obstacle")
-        if self.last_dt is None:
-            raise ValueError("no step taken yet: the force is measured over a step")
-        scale = self.grid.h**2 / self.last_dt
-        return float(self._u_solid.sum()) * scale, float(self._v_solid.sum()) * scale
+        total = list(self._impulse)
+        if self._impulse_partial is not None:
+            partial = self.backend.to_numpy(self._impulse_partial)
+            total = [total[i] + float(partial[i]) for i in (0, 1)]
+        h2 = self.grid.h**2
+        return total[0] * h2, total[1] * h2
 
     def _fields(self) -> dict:
         """The state arrays, by name (the velocity is derived from the vorticity)."""
@@ -881,6 +914,12 @@ class Simulation:
             # a record only: sources are code, given again to load()
             "sources": [repr(source) for source in self.sources],
         }
+        if self._obstacle is not None:  # format 2 only
+            partial = self._impulse_partial
+            header["state"]["obstacle_impulse"] = [float(c) for c in self._impulse]
+            header["state"]["obstacle_impulse_partial"] = (
+                None if partial is None else [float(c) for c in b.to_numpy(partial)]
+            )
         arrays = dict(self._fields())
         if self._u_prev is not None:
             arrays["u_prev"], arrays["v_prev"] = self._u_prev, self._v_prev
@@ -1009,6 +1048,17 @@ class Simulation:
         sim._prev_span = state["prev_span"]
         sim._planned_dt = state["planned_dt"]
         sim._last_finite_step = state["last_finite_step"]
+        if sim._obstacle is not None:
+            try:
+                impulse = [float(c) for c in state.get("obstacle_impulse", (0.0, 0.0))]
+                partial = state.get("obstacle_impulse_partial")
+                if len(impulse) != 2 or (partial is not None and len(partial) != 2):
+                    raise ValueError
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"{path}: malformed obstacle impulse in the header") from e
+            sim._impulse = impulse
+            if partial is not None:
+                sim._impulse_partial = b.asarray(np.array(partial, dtype=float))
         if "u_prev" in arrays:
             sim._u_prev = b.asarray(arrays["u_prev"])
             sim._v_prev = b.asarray(arrays["v_prev"])

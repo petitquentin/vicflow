@@ -55,6 +55,8 @@ def assert_same_run(a, b):
     for name in sa:
         np.testing.assert_array_equal(sa[name], sb[name], err_msg=name)
     assert (a.time, a.step_count, a.last_dt) == (b.time, b.step_count, b.last_dt)
+    if a.obstacle is not None:
+        assert a.obstacle_impulse() == b.obstacle_impulse()
 
 
 def calm(sim):
@@ -100,6 +102,23 @@ def test_resuming_continues_bit_for_bit(tmp_path, backend, setup):
     assert_same_run(resumed, saved)
     straight.run(15)
     resumed.run(15)
+    assert_same_run(resumed, straight)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_the_obstacle_impulse_resumes_bit_for_bit(tmp_path, backend):
+    """Saved between two folds of the impulse onto its float64 total: the
+    partial sum on the device is restored too."""
+    needs(backend)
+    grid, w, kw = obstacle_in_open_box()
+    straight, saved = (Simulation(grid, w, **kw, backend=backend) for _ in range(2))
+    for sim in (straight, saved):
+        sim.run(70)  # one fold at 64, 6 steps in the partial sum
+    saved.save(tmp_path / "run.npz")
+    resumed = Simulation.load(tmp_path / "run.npz")
+    assert_same_run(resumed, saved)
+    straight.run(70)
+    resumed.run(70)
     assert_same_run(resumed, straight)
 
 

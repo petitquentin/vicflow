@@ -161,41 +161,48 @@ def lattice_green(mmax: int, nmax: int) -> np.ndarray:
     quadrature for ``m, n <= EXACT_RADIUS`` and from the asymptotic expansion
     of Martinsson & Rodin (2002) beyond, which agree to about 1.5e-11 there.
     """
-    m, n = np.meshgrid(np.arange(mmax + 1.0), np.arange(nmax + 1.0), indexing="ij")
-    r2 = m * m + n * n
+    # in place, a few full-size temporaries at a time: this is the largest array
+    # built for a grid open on both axes
+    m2 = np.arange(mmax + 1.0)[:, None] ** 2
+    n2 = np.arange(nmax + 1.0)[None, :] ** 2
+    r2 = m2 + n2
     r2[0, 0] = 1  # replaced by the exact value below
-    m2, n2 = m * m, n * n
-    out = (
-        (0.5 * np.log(r2) + np.euler_gamma + 1.5 * np.log(2)) / (2 * np.pi)
-        - (m2 * m2 - 6 * m2 * n2 + n2 * n2) / (24 * np.pi * r2**3)
-        - (43 * m2**4 - 772 * m2**3 * n2 + 1570 * m2**2 * n2**2 - 772 * m2 * n2**3 + 43 * n2**4)
-        / (480 * np.pi * r2**6)
-    )
+    out = np.log(r2)
+    out *= 0.5
+    out += np.euler_gamma + 1.5 * np.log(2)
+    out /= 2 * np.pi
+    mn = m2 * n2
+    term = m2 * m2 + n2 * n2  # m^4 + n^4
+    term -= 6 * mn
+    r6 = r2**3
+    term /= 24 * np.pi * r6
+    out -= term
+    term = 43 * (m2**4 + n2**4)
+    term -= 772 * mn * (m2 * m2 + n2 * n2)
+    term += 1570 * mn * mn
+    r6 *= r6  # r^12
+    term /= 480 * np.pi * r6
+    out -= term
     em, en = min(mmax, EXACT_RADIUS), min(nmax, EXACT_RADIUS)
     out[: em + 1, : en + 1] = _lattice_green_exact(EXACT_RADIUS)[: em + 1, : en + 1]
     return out
 
 
-def _wrapped(kernel: np.ndarray, axis: int, length: int) -> np.ndarray:
-    """A kernel sampled at offsets ``-(N-1) .. N-1`` along ``axis`` (index ``d + N - 1``),
-    placed at ``d mod length``: the circular convolution kernel of an FFT of that
-    length, exact for fields on ``N`` nodes padded to ``length >= 2 N - 1``."""
-    kernel = np.moveaxis(kernel, axis, 0)
-    n = (kernel.shape[0] + 1) // 2
-    out = np.zeros((length, *kernel.shape[1:]), dtype=kernel.dtype)
-    out[:n] = kernel[n - 1 :]  # offsets 0 .. N-1
-    out[length - (n - 1) :] = kernel[: n - 1]  # offsets -(N-1) .. -1
-    return np.moveaxis(out, 0, axis)
-
-
-def _central(kernel: np.ndarray, axis: int) -> np.ndarray:
-    """``(k[d+1] - k[d-1]) / 2`` along ``axis``, dropping the two end samples."""
-    k = np.moveaxis(kernel, axis, 0)
-    return np.moveaxis(0.5 * (k[2:] - k[:-2]), 0, axis)
+def _offsets(n_nodes: int, length: int) -> tuple[np.ndarray, np.ndarray]:
+    """The offsets ``-(N-1) .. N-1`` between ``N`` nodes, and where each one goes in
+    the circular convolution kernel of an FFT of ``length >= 2 N - 1``."""
+    d = np.concatenate([np.arange(n_nodes), np.arange(-(n_nodes - 1), 0)])
+    return d, d % length
 
 
 class Poisson:
-    def __init__(self, grid: Grid, scheme: Scheme = "fd2") -> None:
+    """The velocity (and the streamfunction) of a vorticity field on ``grid``.
+
+    The Fourier symbols are built once, in float64. ``streamfunction=False``
+    skips the streamfunction's, which only :meth:`streamfunction` needs.
+    """
+
+    def __init__(self, grid: Grid, scheme: Scheme = "fd2", streamfunction: bool = True) -> None:
         if scheme not in ("fd2", "spectral"):
             raise ValueError(f"unknown scheme {scheme!r}, expected 'fd2' or 'spectral'")
         if scheme == "spectral" and any(grid.open):
@@ -206,10 +213,11 @@ class Poisson:
         if not any(grid.open):
             psi, u, v = self._symbols_transformed(grid, scheme)
         elif all(grid.open):
-            psi, u, v = self._symbols_open(grid)
+            psi, u, v = self._symbols_open(grid, streamfunction)
         else:
-            psi, u, v = self._symbols_one_open(grid)
-        self._psi, self._u, self._v = psi, u, v
+            psi, u, v = self._symbols_one_open(grid, streamfunction)
+        self._psi = psi if streamfunction else None
+        self._u, self._v = u, v
 
     def _symbols_transformed(self, grid: Grid, scheme: Scheme):
         """Periodic and walled axes: the symbols of the operators in Fourier space."""
@@ -239,54 +247,59 @@ class Poisson:
         inv = np.divide(1.0, neg_lap, out=np.zeros_like(neg_lap), where=neg_lap > 0)
         return inv, 1j * dy * inv, -1j * dx * inv
 
-    def _symbols_one_open(self, grid: Grid):
+    def _symbols_one_open(self, grid: Grid, streamfunction: bool):
         """One open axis: per Fourier mode of the other axis, a line Green's function."""
         h = grid.h
         ext = self.extended_shape
         a = grid.open.index(True)  # the open axis
         b = 1 - a
-        n_nodes = grid.shape[a]
         # the other axis' modes, in the order of rfft2: full FFT along x, half along y
         theta = 2 * np.pi * (np.fft.fftfreq(ext[b]) if b == 0 else np.fft.rfftfreq(ext[b]))
-        mu = 4 * np.sin(theta / 2) ** 2
-        d = np.arange(-n_nodes, n_nodes + 1)  # offsets along the open axis, one beyond
-        kernel = h**2 * line_green(mu[:, None], d[None, :])  # (modes, offsets)
-        psi = kernel[:, 1:-1]
-        d_open = _central(kernel, 1) / h  # derivative along the open axis
-        d_other = (1j * np.sin(theta) / h)[:, None] * psi  # along the transformed one
+        mu = 4 * np.sin(theta / 2)[:, None] ** 2
+        d, where = _offsets(grid.shape[a], ext[a])
 
-        def symbol(k):
-            k = _wrapped(k, 1, ext[a])
-            k = np.fft.fft(k, axis=1) if a == 0 else np.fft.rfft(k.real, axis=1) + 0j
-            return k.T if a == 0 else k  # (x modes, y modes)
+        def symbol(kernel):
+            """The transform of a real kernel (modes, offsets): (x modes, y modes)."""
+            k = np.zeros((len(mu), ext[a]))
+            k[:, where] = kernel
+            if a == 0:
+                return np.fft.fft(k, axis=1).T
+            return np.fft.rfft(k, axis=1)
 
-        # a complex kernel (the transformed derivative) along y needs both halves of
-        # its transform: but it is i times a real kernel, so transform that instead
-        def symbol_i(k):
-            return 1j * symbol(k.imag) if a == 1 else symbol(k)
-
-        psi_sym = symbol(psi)
+        # psi = h^2 line_green * omega along the open axis, mode by mode
+        psi = h**2 * line_green(mu, d)
+        # along the transformed axis, the derivative multiplies by i sin(theta) / h
+        factor = 1j * np.sin(theta) / h
+        d_other = symbol(psi) * (factor[None, :] if a == 0 else factor[:, None])
+        d_open = symbol(h * 0.5 * (line_green(mu, d + 1) - line_green(mu, d - 1)))
+        psi = symbol(psi) if streamfunction else None
         if a == 0:  # x open: u = d/dy (transformed), v = -d/dx (open)
-            return psi_sym, symbol_i(d_other), -symbol(d_open)
-        return psi_sym, symbol(d_open), -symbol_i(d_other)
+            return psi, d_other, -d_open
+        return psi, d_open, -d_other
 
-    def _symbols_open(self, grid: Grid):
+    def _symbols_open(self, grid: Grid, streamfunction: bool):
         """Both axes open: the lattice Green's function on the padded grid."""
         h = grid.h
         ext = self.extended_shape
         nx, ny = grid.shape
         g = lattice_green(nx, ny)  # one offset beyond the nodes, for the derivatives
-        g = np.concatenate([g[:0:-1], g])  # offsets -nx .. nx
-        g = np.concatenate([g[:, :0:-1], g], axis=1)
-        kernel = -(h**2) * g  # psi = kernel * omega
-        psi = kernel[1:-1, 1:-1]
-        dx = _central(kernel, 0)[:, 1:-1] / h
-        dy = _central(kernel, 1)[1:-1] / h
+        (dx, wx), (dy, wy) = _offsets(nx, ext[0]), _offsets(ny, ext[1])
+        dx, dy = dx[:, None], dy[None, :]
 
-        def symbol(k):
-            return np.fft.rfft2(_wrapped(_wrapped(k, 0, ext[0]), 1, ext[1]))
+        def green(i, j):
+            return g[np.abs(i), np.abs(j)]
 
-        return symbol(psi), symbol(dy), -symbol(dx)
+        def symbol(kernel):
+            k = np.zeros(ext)
+            k[np.ix_(wx, wy)] = kernel
+            return np.fft.rfft2(k)
+
+        # psi = -h^2 G * omega; u = d(psi)/dy, v = -d(psi)/dx (central differences)
+        c = -0.5 * h
+        u = symbol(c * (green(dx, dy + 1) - green(dx, dy - 1)))
+        v = -symbol(c * (green(dx + 1, dy) - green(dx - 1, dy)))
+        psi = symbol(-(h**2) * green(dx, dy)) if streamfunction else None
+        return psi, u, v
 
     def _extend(self, omega: np.ndarray) -> np.ndarray:
         for axis, kind in enumerate(self.grid.boundaries):
@@ -303,6 +316,8 @@ class Poisson:
         return f[:nx, :ny].astype(omega.dtype, copy=False)
 
     def streamfunction(self, omega: np.ndarray) -> np.ndarray:
+        if self._psi is None:
+            raise ValueError("built with streamfunction=False")
         return self._solve(omega, self._psi)
 
     def velocity(self, omega: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
