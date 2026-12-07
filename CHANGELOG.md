@@ -7,6 +7,14 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Changed
+- Recipes take an adaptive time step, `courant=recipes.COURANT` (2 cells per
+  step), with their former fixed `dt` as the largest step. Results at 256
+  and 1024 cells barely change; finer grids take more, shorter steps (1.5 to
+  4.4 times as many at 2048), and no longer move fluid up to 20 cells per
+  step at 8192. Run them to a time: `sim.run_until(recipes.DURATIONS[name])`.
+  The examples now step with `Simulation.frames`.
+
 ## [0.3.0] - 2026-12-06
 
 Long runs and live effects: saving and resuming, blow-up detection, sources

@@ -240,11 +240,14 @@ from vicflow import Simulation, recipes
 
 scene = recipes.rayleigh_taylor(1024, palette="ink", seed=3)
 sim = Simulation(**scene, backend="torch")
-sim.run(round(recipes.DURATIONS["rayleigh_taylor"] / sim.dt))
+sim.run_until(recipes.DURATIONS["rayleigh_taylor"])
 ```
 
 The recipes are `stripes` (thin buoyant color stripes, after Mark J. Stock's
-run19 and run27 images), `rayleigh_taylor` and `turbulence`; the
+run19 and run27 images), `rayleigh_taylor` and `turbulence`. Their time step
+follows the flow (`courant=2`: the fastest fluid moves at most 2 cells per
+step), so they are as accurate at 4096 cells as at 256, and run to a time
+rather than a number of steps (`DURATIONS`, the time each was tested to); the
 [`examples/`](https://github.com/petitquentin/vicflow/tree/main/examples)
 scripts render them.
 
