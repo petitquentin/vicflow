@@ -23,8 +23,16 @@ change the API or the default results.
   times. `scenes.disk` makes a round obstacle with a smoothed edge.
 - `validation/cylinder_wake.py`: flow past a cylinder at Re = 140 (Strouhal
   number and drag against the literature).
-- Save files: format 2, written only when a run has an obstacle or an open
-  axis (format 1 otherwise, which older versions read).
+- Particles (`vicflow.particles`, experimental): `Particles` (tracers, or
+  heavy particles with a response time `tau` and a `settling` speed, with
+  optional colors), carried by `Simulation(particles=...)`: Heun's method
+  with the velocity at both ends of a step, the drag integrated exactly.
+  They wrap, bounce off walls and leave through open edges. `Trails` draws
+  their paths into a fading image (vic2d's `-pa`, `-pb`, `-pf`, `-pd`,
+  `-pnx`/`-pny`), `uniform` and `inside` place them. Fused Metal and Triton
+  kernels sample the velocity at the particles.
+- Save files: format 2, written only when a run has an obstacle, an open
+  axis or particles (format 1 otherwise, which older versions read).
 
 ### Changed
 - Recipes take an adaptive time step, `courant=recipes.COURANT` (2 cells per

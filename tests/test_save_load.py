@@ -45,6 +45,21 @@ def obstacle_in_open_box():
     return grid, np.zeros(grid.shape), {**kw, "density": rho, "color": np.stack([x, y])}
 
 
+def particles_in_a_channel():
+    """Tracers and heavy colored particles, some bouncing off the walls."""
+    from vicflow.particles import Particles, uniform
+
+    grid, w, kw = channel()
+    rng = np.random.default_rng(4)
+    parts = Particles(
+        uniform(grid, 200, seed=5),
+        tau=rng.random(200) * 0.1,
+        settling=0.05,
+        color=rng.random((200, 3)),
+    )
+    return grid, w, {**kw, "particles": parts}
+
+
 def state(sim):
     return {n: sim.to_numpy(getattr(sim, n)) for n in FIELDS if getattr(sim, n) is not None}
 
@@ -57,6 +72,12 @@ def assert_same_run(a, b):
     assert (a.time, a.step_count, a.last_dt) == (b.time, b.step_count, b.last_dt)
     if a.obstacle is not None:
         assert a.obstacle_impulse() == b.obstacle_impulse()
+    assert (a.particles is None) == (b.particles is None)
+    if a.particles is not None:
+        for name in ("positions", "velocity", "tau", "settling", "color", "marked"):
+            np.testing.assert_array_equal(
+                a.to_numpy(getattr(a.particles, name)), b.to_numpy(getattr(b.particles, name))
+            )
 
 
 def calm(sim):
@@ -79,6 +100,7 @@ SETUPS = {
     # ... or growing at its limit after a slowdown (the last planned step)
     "channel, courant, slowed": (channel, {"dt": 0.2, "courant": 0.5}, calm),
     "obstacle, open box, courant": (obstacle_in_open_box, {"dt": 0.05, "courant": 1.0}, None),
+    "particles, channel, courant": (particles_in_a_channel, {"dt": 0.2, "courant": 0.5}, None),
 }
 
 

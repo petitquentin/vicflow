@@ -225,6 +225,7 @@ class TorchBackend:
         iy = torch.arange(grid.shape[1], device=self.device)
         self._ix, self._iy = torch.meshgrid(ix, iy, indexing="ij")
 
+        self._fused_sample = None  # the interpolation at particles, set with the advection
         self._fused_advect = self._find_fused_kernel()
         self._use_fused = self._fused_advect is not None
 
@@ -258,11 +259,12 @@ class TorchBackend:
             # compile it now on a small case and compare with plain PyTorch, so
             # that a toolchain or ABI problem shows up here as a fallback rather
             # than as an exception or wrong results in the middle of a run
-            error = self._check_kernel(kernel)
+            error = max(self._check_kernel(kernel), self._check_sample(module.sample))
         except Exception as e:
             reason = f"{e!r}"
         else:
             if error <= 1e-4:
+                self._fused_sample = module.sample
                 return kernel
             reason = f"relative error {error:.1e} against PyTorch"
         warnings.warn(
@@ -289,6 +291,18 @@ class TorchBackend:
         out = kernel(*args, bounds, 1, 1)
         ix, iy = torch.meshgrid(torch.arange(nx), torch.arange(ny), indexing="ij")
         ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), bounds, 1, 1)
+        return float((out - ref).abs().max() / ref.abs().max())
+
+    def _check_sample(self, kernel) -> float:
+        """Relative difference between the sampling kernel and plain PyTorch."""
+        g = torch.Generator().manual_seed(1)
+        bx, by = self.grid.bounded
+        fields = (torch.rand((2, 16 + bx, 32 + by), generator=g) * 2 - 1).to(self.device)
+        # positions inside and up to 3 cells beyond every edge
+        px = (torch.rand(500, generator=g) * 22 - 3).to(self.device)
+        py = (torch.rand(500, generator=g) * 38 - 3).to(self.device)
+        out = kernel(fields, px, py, self.grid.boundaries)
+        ref = interpolate(fields, px, py, 0, 0, self.grid.boundaries)
         return float((out - ref).abs().max() / ref.abs().max())
 
     def _on_device_float32(self, *tensors) -> bool:
@@ -350,6 +364,16 @@ class TorchBackend:
         if gx:
             out -= gx * first_difference(rho, 1, self.grid.boundaries[1])
         return out * (buoyancy / self.grid.h)
+
+    def sample(self, fields: torch.Tensor, px: torch.Tensor, py: torch.Tensor) -> torch.Tensor:
+        """See NumpyBackend.sample (absolute positions: fine for particles)."""
+        if (
+            self._use_fused
+            and self._fused_sample is not None
+            and self._on_device_float32(fields, px, py)
+        ):
+            return self._fused_sample(fields, px, py, self.grid.boundaries)
+        return interpolate(fields, px, py, 0, 0, self.grid.boundaries)
 
     def curl(self, u: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """See vicflow.obstacles.curl."""

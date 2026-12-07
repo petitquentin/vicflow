@@ -244,3 +244,22 @@ def test_simulation_with_and_without_fused_kernel():
         sims.append(sim)
     a, b = (s.to_numpy(s.vorticity) for s in sims)
     assert np.abs(a - b).max() < 1e-4 * np.abs(a).max()
+
+
+@pytest.mark.parametrize("grid", GRIDS, ids=str)
+def test_fused_sampling_at_particles_matches_pytorch(grid):
+    backend = fused_backend(grid)
+    assert backend._fused_sample is not None
+    rng = np.random.default_rng(7)
+    fields = backend.asarray(rng.standard_normal((2, *grid.shape)))
+    nx, ny = grid.shape
+    # inside and up to 5 cells beyond every edge, and exactly on the nodes
+    px = backend.asarray(np.concatenate([rng.random(4000) * (nx + 10) - 5, np.arange(nx)]))
+    py = backend.asarray(np.concatenate([rng.random(4000) * (ny + 10) - 5, np.zeros(nx)]))
+    out = backend.sample(fields, px, py)
+    backend.use_fused_kernel = False
+    ref = backend.sample(fields, px, py)
+    np.testing.assert_allclose(backend.to_numpy(out), backend.to_numpy(ref), atol=1e-5)
+    np.testing.assert_allclose(
+        backend.to_numpy(out)[:, 4000:], backend.to_numpy(fields)[:, :, 0], atol=1e-6
+    )
