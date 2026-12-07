@@ -50,6 +50,10 @@ class NumpyBackend:
         """Fields ``(k, nx, ny)`` at positions in grid-index units: ``(k, *px.shape)``."""
         return _advect.interpolate(fields, px, py, self.grid.boundaries)
 
+    def deposit(self, values, px, py):
+        """Values ``(k, m)`` at grid-index positions onto the nodes, ``(k, nx, ny)``."""
+        return _advect.deposit(values, px, py, self.grid.shape, self.grid.boundaries)
+
     def curl(self, u, v):
         return _obstacles.curl(u, v, self.grid.h, self.grid.boundaries)
 

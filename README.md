@@ -221,6 +221,15 @@ for k in sim.frames(0.01, until=4.0):
         write_image(f"trails{k:04d}.png", trails.image, bits=16)
 ```
 
+Particles with a `mass` act on the flow: the fluid takes the opposite of
+their drag. A cloud of settling particles then sinks like a dense blob,
+dragging the fluid along: [`examples/sediment.py`](https://github.com/petitquentin/vicflow/tree/main/examples/sediment.py)
+lets a layer of heavy particles break into plunging fingers. `mass` is a
+particle's excess mass over the fluid's density (an area), and needs
+`tau > 0`; settling particles of total mass `M` per unit area weigh like a
+density `M * settling / tau` (with the default gravity and buoyancy). It
+costs about 9 ms per step for a million particles on an Apple M5 Max.
+
 One `Trails` draws a simulation's particles at a time; it starts from where
 they are when it is created (`reset()` starts again).
 `sim.particles.add(...)` and `sim.particles.remove(...)` change the set

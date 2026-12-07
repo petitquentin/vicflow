@@ -1,10 +1,11 @@
 """Particles carried by the flow, and the trails they draw.
 
 A :class:`Particles` set given to ``Simulation(particles=...)`` moves with the
-flow at every step. Particles are passive: the flow moves them, they do not
-act on it. Each has a position (domain units, like ``Grid.coords``), a
-velocity, a response time ``tau``, a settling speed and, optionally, a
-color.
+flow at every step. Particles are passive unless they have a ``mass``: then
+the fluid takes the opposite of their drag (two-way coupling), and a cloud
+of heavy particles stirs the fluid around it. Each has a position (domain
+units, like ``Grid.coords``), a velocity, a response time ``tau``, a
+settling speed, a speed factor, a mass and, optionally, a color.
 
 - With ``tau = 0`` (the default), a particle is a tracer: it moves at the
   fluid's velocity. The step is Heun's method with the velocity at the start
@@ -45,6 +46,16 @@ particles (so it runs in parallel on a GPU, where the sums are atomic and
 the last bits may vary). A path longer than half the image since the last
 draw is a jump (particles not drawn for a long while): it is not drawn.
 
+
+With a ``mass``, the drag impulse a particle receives over a step (its
+change of velocity minus what gravity gave it) is taken from the fluid:
+spread onto the 16 nodes around the middle of its path with the M4'
+weights (the transpose of the velocity's interpolation, so momentum is
+kept exactly), divided by the cell area, and its curl added to the
+vorticity at the start of the next step. Wall nodes take the mirrored
+shares; beyond an open edge they are lost. On GPUs the shares are summed in
+64-bit fixed point, so a run repeats exactly. vic2d's particles do not act
+on the flow.
 
 This module is experimental: it may still change between minor versions.
 """
@@ -216,7 +227,7 @@ class Release:
 
 
 # the arrays of one value per particle, with their defaults
-PER_PARTICLE = {"tau": 0.0, "settling": 0.0, "speed": 1.0}
+PER_PARTICLE = {"tau": 0.0, "settling": 0.0, "speed": 1.0, "mass": 0.0}
 # every array of a particle set
 ARRAYS = ("positions", "velocity", *PER_PARTICLE, "color", "marked")
 
@@ -233,6 +244,16 @@ class Particles:
     ``color`` (optional) is ``(n, channels)``, for :class:`Trails`; without
     it, particles draw white.
 
+    ``mass`` (0 by default) makes the particles act on the flow: it is a
+    particle's mass beyond that of the fluid it displaces, divided by the
+    fluid's density (an area, in domain units squared). The fluid takes the
+    opposite of the drag the particles feel, so heavy particles drag the
+    fluid along, and a cloud of settling particles sinks like a dense blob.
+    Massive particles need ``tau > 0``: the drag of a tracer is undefined.
+    Settling particles whose masses add up to ``M`` per unit area weigh on
+    the fluid like a density ``M * settling / (tau * |gravity|)`` would with
+    ``buoyancy = 1``.
+
     A :class:`~vicflow.Simulation` takes a copy of the particles it is
     given, on its backend (device and dtype), and moves that copy; read it
     as ``sim.particles.positions`` etc. Add particles with :meth:`add` and
@@ -247,14 +268,16 @@ class Particles:
         tau=0.0,
         settling=0.0,
         speed=1.0,
+        mass=0.0,
         color=None,
     ) -> None:
         arrays = self._check(
-            positions, velocity, color, None, tau=tau, settling=settling, speed=speed
+            positions, velocity, color, None, tau=tau, settling=settling, speed=speed, mass=mass
         )
         self.positions, self.velocity, self.color = arrays[:3]
         for name, a in arrays[3].items():
             setattr(self, name, a)
+        self._has_mass = bool(np.any(arrays[3]["mass"] != 0))
         self.marked = self.positions.copy()  # where the last trail ended
         self._backend = None
         self._grid = None
@@ -278,6 +301,8 @@ class Particles:
         for name in ("tau", "speed"):
             if (per[name] < 0).any():
                 raise ValueError(f"{name} must be at least 0")
+        if ((per["mass"] != 0) & (per["tau"] == 0)).any():
+            raise ValueError("particles with a mass need tau > 0 (a tracer's drag is undefined)")
         if color is None:
             if channels:
                 raise ValueError(f"these particles have colors: give {channels} channels")
@@ -320,6 +345,7 @@ class Particles:
                 marked[:, axis] -= shift
         p = object.__new__(Particles)
         p._backend, p._grid = backend, grid
+        p._has_mass = self._has_mass
         for name in ("velocity", *PER_PARTICLE, "color"):
             a = getattr(self, name)
             setattr(p, name, None if a is None else backend.asarray(_numpy(a)))
@@ -341,6 +367,7 @@ class Particles:
         if channels is None and color is not None and len(self) > 0:
             raise ValueError("these particles have no colors")
         pos, vel, col, per = self._check(positions, velocity, color, channels, **values)
+        self._has_mass = self._has_mass or bool(np.any(per["mass"] != 0))
         if channels is None and col is not None:  # none so far: take the new colors
             self.color = self._like(np.zeros((0, col.shape[1])))
         conv = self._like
@@ -377,15 +404,18 @@ class Particles:
             if a is not None:
                 setattr(self, name, a[keep])
 
-    def _move(self, u0, v0, u1, v1, dt: float, gravity, obstacle=None) -> None:
+    def _move(self, u0, v0, u1, v1, dt: float, gravity, obstacle=None):
         """Move the particles over a fluid step of ``dt``.
 
         ``u0, v0`` is the velocity at the start of the step, ``u1, v1`` at its
         end; ``gravity`` the direction the settling speed points to;
         ``obstacle`` the solid fraction, which particles do not enter.
+
+        Returns the change of the fluid velocity the particles' drag makes,
+        ``(2, nx, ny)``, or None when no particle has a mass.
         """
         if len(self) == 0:
-            return
+            return None
         b, g = self._backend, self._grid
         h = g.h
         p = self.positions
@@ -416,12 +446,26 @@ class Particles:
         q0, q1, _, _ = step(a[0] + sx, a[1] + sy)
         c = b.sample(b.stack([u1, v1]), q0 / h, q1 / h)
         x, y, vx, vy = step(0.5 * (a[0] + c[0]) + sx, 0.5 * (a[1] + c[1]) + sy)
+        solid = None
         if obstacle is not None:
             # a particle that would end the step in a solid stays where it was,
             # at rest: it settles on the obstacle's surface
             solid = b.sample(obstacle[None], x / h, y / h)[0] > 0.5
             x, y = _where(solid, p[:, 0], x), _where(solid, p[:, 1], y)
             vx, vy = _where(solid, vx * 0, vx), _where(solid, vy * 0, vy)
+        feedback = None
+        if self._has_mass:
+            # the drag impulse over the step: the change of velocity minus what
+            # gravity gave (settling / tau along it), times the mass; the fluid
+            # takes the opposite, where the particle was halfway (before any
+            # wrapping), spread like the velocity was read
+            g_p = self.settling / _where(inertial, tau, tau + 1)
+            ix = self.mass * ((vx - self.velocity[:, 0]) - g_p * gx * dtp)
+            iy = self.mass * ((vy - self.velocity[:, 1]) - g_p * gy * dtp)
+            if solid is not None:  # stopped by the obstacle, which takes the impulse
+                ix, iy = _where(solid, ix * 0, ix), _where(solid, iy * 0, iy)
+            mx, my = 0.5 * (p[:, 0] + x) / h, 0.5 * (p[:, 1] + y) / h
+            feedback = -b.deposit(b.stack([ix, iy]), mx, my) / h**2
         coords, vels = [x, y], [vx, vy]
         marked = [self.marked[:, 0], self.marked[:, 1]]
         keep = None
@@ -446,6 +490,7 @@ class Particles:
         self.marked = xp.stack(marked, 1) if xp is not np else np.stack(marked, 1)
         if keep is not None:
             self._keep(keep)
+        return feedback
 
     def _arrays(self) -> dict:
         """The arrays a save file holds, by name."""

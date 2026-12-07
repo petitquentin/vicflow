@@ -54,10 +54,20 @@ PARTICLE_ARRAYS = (
     "particle_tau",
     "particle_settling",
     "particle_speed",
+    "particle_mass",
     "particle_marked",
     "particle_color",
 )
-FILE_ARRAYS = ("vorticity", "density", "color", "obstacle", "u_prev", "v_prev", *PARTICLE_ARRAYS)
+FILE_ARRAYS = (
+    "vorticity",
+    "density",
+    "color",
+    "obstacle",
+    "u_prev",
+    "v_prev",
+    "particle_feedback",
+    *PARTICLE_ARRAYS,
+)
 # The parameters a format 1 file holds; the optional ones only with a density
 # or a color. load() reads files through this table, not through the
 # signature of Simulation: when Simulation gains a parameter, a format 1 file
@@ -351,8 +361,10 @@ class Simulation:
     without a density then). They are moved at the end of each step, with
     the velocity at its start and at its end (second order); they do not
     enter obstacles. :class:`vicflow.particles.Trails` draws their paths.
-    They do not act on the flow. The simulation keeps a copy of the
-    particles it is given.
+    Particles with a ``mass`` act on the flow: the fluid takes the opposite
+    of their drag, spread onto the nodes around them, and its curl enters
+    the next step (like the obstacles' correction: no extra Poisson solve).
+    The simulation keeps a copy of the particles it is given.
 
     ``sources`` (also ``sim.sources``, a list that can change between
     steps) add to the fields during the run: vorticity to stir, dye or
@@ -477,6 +489,9 @@ class Simulation:
         # the velocity the obstacle removed at the last solve (chi u, chi v)
         self._u_solid = self._v_solid = None
         self._particles = None
+        # the vorticity the particles' drag made over the last step, added at
+        # the start of the next one
+        self._feedback = None
         if particles is not None:
             self._attach_particles(particles)
         # the sum of chi u, chi v the obstacle took out since time 0 (times h^2:
@@ -693,6 +708,9 @@ class Simulation:
             removed = b.stack([self._u_solid.sum(), self._v_solid.sum()])
             p = self._impulse_partial
             self._impulse_partial = removed if p is None else p + removed
+        if self._feedback is not None:
+            w = w + self._feedback  # the particles' drag over the last step
+            self._feedback = None
         if rho is not None:
             w = w + dt * b.baroclinic(rho, self.buoyancy, self.gravity)
         elif walled:
@@ -742,9 +760,11 @@ class Simulation:
             self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
         if self._particles is not None:
-            self._particles._move(
+            change = self._particles._move(
                 u_start, v_start, self._u, self._v, dt, self.gravity, self._obstacle
             )
+            if change is not None:
+                self._feedback = b.curl(change[0], change[1])
         self.time += dt
         self.step_count += 1
         self.last_dt = dt
@@ -975,6 +995,8 @@ class Simulation:
         arrays = dict(self._fields())
         if self._particles is not None:
             arrays.update(self._particles._arrays())
+        if self._feedback is not None:
+            arrays["particle_feedback"] = self._feedback
         if self._u_prev is not None:
             arrays["u_prev"], arrays["v_prev"] = self._u_prev, self._v_prev
         path = Path(path)
@@ -1122,6 +1144,8 @@ class Simulation:
             sim._impulse = impulse
             if partial is not None:
                 sim._impulse_partial = b.asarray(np.array(partial, dtype=float))
+        if "particle_feedback" in arrays:
+            sim._feedback = b.asarray(arrays["particle_feedback"])
         if "u_prev" in arrays:
             sim._u_prev = b.asarray(arrays["u_prev"])
             sim._v_prev = b.asarray(arrays["v_prev"])
