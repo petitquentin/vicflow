@@ -24,6 +24,7 @@ pure-PyTorch path, which stays the reference.
 
 from __future__ import annotations
 
+import math
 import warnings
 
 import numpy as np
@@ -259,7 +260,9 @@ class TorchBackend:
             # compile it now on a small case and compare with plain PyTorch, so
             # that a toolchain or ABI problem shows up here as a fallback rather
             # than as an exception or wrong results in the middle of a run
-            error = max(self._check_kernel(kernel), self._check_sample(module.sample))
+            errors = [self._check_kernel(kernel), self._check_sample(module.sample)]
+            # a NaN is a failure: max() would drop it
+            error = math.nan if any(math.isnan(x) for x in errors) else max(errors)
         except Exception as e:
             reason = f"{e!r}"
         else:

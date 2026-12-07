@@ -275,3 +275,111 @@ def test_trails_on_torch_match_numpy():
         images.append(sim.to_numpy(trails.image))
     assert images[0].max() > 0.05
     np.testing.assert_allclose(images[1], images[0], atol=1e-10)
+
+
+def test_trails_start_where_the_particles_are_when_created():
+    """After a warm-up without trails, the first draw must not draw the whole
+    unwrapped journey since the release (once ~1500 pixels for one particle)."""
+    grid = Grid.square(64)
+    sim = Simulation(
+        grid,
+        np.zeros(grid.shape),
+        viscosity=0,
+        dt=0.01,
+        freestream=(1.0, 0.3),
+        particles=Particles([[0.5, 0.5]]),
+    )
+    sim.run(1000)
+    trails = Trails(sim, fade=1e9)
+    sim.run(1)
+    trails.draw(speed_power=0.0)
+    drawn = int((trails.image[0] > 0).sum())
+    assert 1 <= drawn <= 6  # the last step's 1.2-cell segment: a few pixels
+
+
+def test_a_path_longer_than_half_the_image_is_not_drawn():
+    grid = Grid.square(32)
+    sim = lone_particle(grid, (0.1, 0.5))
+    trails = Trails(sim, fade=1e9)
+    sim.particles.marked = sim.particles.marked - [3.0, 0.0]  # three laps since
+    trails.draw(speed_power=0.0)
+    assert trails.image.max() == 0
+
+
+@pytest.mark.parametrize("what", ["settling", "tau"])
+def test_settling_and_heavy_particles_converge_at_second_order(what):
+    """The predictor must move like the corrector (settling, drag), or Heun
+    falls back to first order."""
+    grid = Grid(64, 64, "wall", "wall")
+    u, v = rotation(grid, 2 * np.pi, (0.5, 0.5))
+    kw = {"settling": 0.2} if what == "settling" else {"tau": 0.05}
+    finals = []
+    for steps in (40, 80, 160, 320):
+        p = attached(grid, [[0.7, 0.5]], **kw)
+        for _ in range(steps):
+            p._move(u, v, u, v, 0.5 / steps, (0, -1))
+        finals.append(p.positions[0].copy())
+    d = [np.hypot(*(finals[i] - finals[i + 1])) for i in range(3)]
+    assert d[0] / d[1] == pytest.approx(4, rel=0.15)
+    assert d[1] / d[2] == pytest.approx(4, rel=0.15)
+
+
+def test_particles_settle_on_obstacles():
+    grid = Grid(32, 32, "wall", "wall")
+    x, y = grid.coords()
+    block = ((np.abs(x - 0.5) < 0.2) & (np.abs(y - 0.3) < 0.1)).astype(float)
+    sim = Simulation(
+        grid,
+        np.zeros(grid.shape),
+        viscosity=1e-3,
+        dt=0.01,
+        obstacle=block,
+        particles=Particles([[0.5, 0.8], [0.9, 0.8]], settling=0.2),
+    )
+    sim.run(450)
+    p = sim.particles.positions
+    # resting on top of the block (its top at y = 0.4, to within a cell: the
+    # solid fraction is interpolated, and a particle stops where it exceeds 1/2)
+    assert 0.4 - grid.h <= p[0, 1] <= 0.42
+    assert p[1, 1] < 0.05  # beside it: down to the floor
+    np.testing.assert_allclose(sim.particles.velocity[0], 0, atol=1e-12)
+
+
+def test_settling_without_density_keeps_its_direction_through_save(tmp_path):
+    grid = Grid.square(32)
+    kw = {"viscosity": 1e-3, "dt": 0.01, "gravity": (1.0, 0.0)}
+    sim = Simulation(
+        grid, np.zeros(grid.shape), particles=Particles([[0.5, 0.5]], settling=0.2), **kw
+    )
+    with pytest.raises(ValueError, match="gravity"):
+        Simulation(grid, np.zeros(grid.shape), **kw)
+    sim.run(2)
+    sim.save(tmp_path / "s.npz")
+    resumed = Simulation.load(tmp_path / "s.npz")
+    assert resumed.gravity == (1.0, 0.0)
+    sim.run(2)
+    resumed.run(2)
+    np.testing.assert_array_equal(resumed.particles.positions, sim.particles.positions)
+    np.testing.assert_allclose(sim.particles.positions[0], [0.5 + 4 * 0.002, 0.5])
+
+
+def test_inside_fills_the_domain_evenly_up_to_its_ends():
+    for grid in (Grid.square(32), Grid(32, 32, "wall", "wall")):
+        pos = inside(grid, np.ones(grid.shape), 200_000, seed=0)
+        size = grid.nx * grid.h
+        assert pos.min() >= 0 and pos.max() <= size
+        assert (pos == 0).sum() == 0 and (pos == size).sum() == 0
+        counts, _ = np.histogram(pos[:, 0], bins=16, range=(0, size))
+        np.testing.assert_allclose(counts / counts.mean(), 1, atol=0.05)
+
+
+def test_particles_outside_the_domain():
+    grid = Grid(32, 32, "periodic", "wall")
+    sim = Simulation(
+        grid, np.zeros(grid.shape), viscosity=0, dt=0.1, particles=Particles([[1.25, 0.5]])
+    )
+    np.testing.assert_allclose(sim.particles.positions, [[0.25, 0.5]])  # wrapped
+    with pytest.raises(ValueError, match="outside the domain"):
+        Simulation(
+            grid, np.zeros(grid.shape), viscosity=0, dt=0.1, particles=Particles([[0.5, 1.5]])
+        )

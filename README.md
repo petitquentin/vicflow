@@ -198,8 +198,9 @@ open on both axes takes about 1 GB of host memory at 2048² and 4 GB at
 draw, after vic2d's. Tracers (`tau=0`) follow the fluid exactly; heavy
 particles relax towards its velocity over their response time `tau`, so
 they lag behind turns and are flung out of vortices; `settling` makes them
-fall along gravity. They bounce off walls, wrap around periodic edges and
-leave through open ones. A `Trails` image fades a little at each `draw()`
+fall along gravity (which may be set without a density field then). They
+bounce off walls, wrap around periodic edges, leave through open ones, and
+come to rest on obstacles. A `Trails` image fades a little at each `draw()`
 and takes each particle's color along the path it travelled since:
 
 ```python
@@ -220,6 +221,8 @@ for k in sim.frames(0.01, until=4.0):
         write_image(f"trails{k:04d}.png", trails.image, bits=16)
 ```
 
+One `Trails` draws a simulation's particles at a time; it starts from where
+they are when it is created (`reset()` starts again).
 `sim.particles.add(...)` and `sim.particles.remove(...)` change the set
 between steps (from a `callback`, to release particles over time like
 vic2d's `-pa`). A million particles add about 0.6 ms per step at 1024² on an

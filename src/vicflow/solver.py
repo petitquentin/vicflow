@@ -346,10 +346,12 @@ class Simulation:
 
     ``particles`` (optional, also ``sim.particles``) is a
     :class:`vicflow.particles.Particles` set the flow carries: tracers, or
-    heavy particles that lag and settle. They are moved at the end of each
-    step, with the velocity at its start and at its end (second order), and
-    draw trails with :class:`vicflow.particles.Trails`. They do not act on
-    the flow. The simulation keeps a copy of the particles it is given.
+    heavy particles that lag and settle (along ``gravity``, which may be set
+    without a density then). They are moved at the end of each step, with
+    the velocity at its start and at its end (second order); they do not
+    enter obstacles. :class:`vicflow.particles.Trails` draws their paths.
+    They do not act on the flow. The simulation keeps a copy of the
+    particles it is given.
 
     ``sources`` (also ``sim.sources``, a list that can change between
     steps) add to the fields during the run: vorticity to stir, dye or
@@ -413,10 +415,10 @@ class Simulation:
             raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
         if density is not None and np.shape(density) != grid.shape:
             raise ValueError(f"density has shape {np.shape(density)}, grid is {grid.shape}")
-        if density is None and (
-            diffusivity is not None or buoyancy != 1.0 or tuple(gravity) != (0.0, -1.0)
-        ):
-            raise ValueError("diffusivity, buoyancy and gravity need a density field")
+        if density is None and (diffusivity is not None or buoyancy != 1.0):
+            raise ValueError("diffusivity and buoyancy need a density field")
+        if density is None and particles is None and tuple(gravity) != (0.0, -1.0):
+            raise ValueError("gravity needs a density field or particles (their settling)")
         if color is not None and (
             np.ndim(color) != 3 or np.shape(color)[1:] != grid.shape or len(color) == 0
         ):
@@ -739,7 +741,9 @@ class Simulation:
             self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
         if self._particles is not None:
-            self._particles._move(u_start, v_start, self._u, self._v, dt, self.gravity)
+            self._particles._move(
+                u_start, v_start, self._u, self._v, dt, self.gravity, self._obstacle
+            )
         self.time += dt
         self.step_count += 1
         self.last_dt = dt
@@ -1066,7 +1070,11 @@ class Simulation:
                 raise ValueError(f"{path}: {name} has shape {a.shape}, grid is {grid.shape}")
         params = _parameters_v1(header["parameters"], path)
         if "density" not in arrays:  # the constructor rejects them without a density
-            del params["buoyancy"], params["gravity"]
+            del params["buoyancy"]
+            if "particle_position" not in arrays:  # the particles' settling direction
+                del params["gravity"]
+        if "particle_position" not in arrays and any(n in arrays for n in PARTICLE_ARRAYS):
+            raise ValueError(f"{path}: malformed particles: no particle_position")
         sim = cls(
             grid,
             arrays["vorticity"],

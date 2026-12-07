@@ -15,7 +15,12 @@ color.
   along the path is taken constant (the same Heun average), and the drag is
   integrated exactly, which is stable for any ``tau`` and time step.
 - ``settling`` is the speed at which a particle falls through still fluid,
-  along ``Simulation``'s gravity (sand, rain, snow).
+  along ``Simulation``'s gravity (sand, rain, snow); a simulation with
+  particles accepts a ``gravity`` without a density field.
+
+Heun's predictor moves the particle the way the corrector does (drag and
+settling included), so tracers, heavy and settling particles are all
+second order in time.
 
 vic2d's particles (``particles.c``) relax their velocity by a fixed fraction
 per step, ``(f u_p + u) / (1 + f)`` with ``f`` the ballistic coefficient
@@ -24,7 +29,10 @@ an implicit Euler step, so the same run at another time step behaves
 differently. Here ``tau`` is a time.
 
 Beyond a periodic edge a particle wraps around, on a wall it bounces (its
-velocity reflected), and through an open edge it leaves: it is removed.
+velocity reflected), and through an open edge it leaves: it is removed. A
+particle that would end a step inside an obstacle (solid fraction above
+one half) stays where it was, at rest: settling particles pile up on
+obstacles.
 
 :class:`Trails` draws them: at each :meth:`Trails.draw`, the image fades
 towards its background, then every particle lays its color along the
@@ -33,7 +41,10 @@ does (``-pf`` fade, ``-pd`` weights). vic2d blends the particles one after
 the other, ``(image + f c) / (1 + f)``; here all the segments of a draw are
 blended at once, ``(image + sum f c) / (1 + sum f)``, which is the same for
 a single particle on a pixel and does not depend on the order of the
-particles (so it runs in parallel on a GPU).
+particles (so it runs in parallel on a GPU, where the sums are atomic and
+the last bits may vary). A path longer than half the image since the last
+draw is a jump (particles not drawn for a long while): it is not drawn.
+
 
 This module is experimental: it may still change between minor versions.
 """
@@ -100,20 +111,34 @@ def inside(grid: Grid, mask, count: int, seed=None) -> np.ndarray:
     Each position is a node where the mask holds, moved by up to half a cell
     each way, so the particles fill the region evenly rather than sitting on
     the nodes. ``mask`` may also be weights (e.g. a density): nodes are drawn
-    in proportion to them.
+    in proportion to them. On a periodic axis the half cells beyond the
+    ends wrap around; on a walled or open one they fold back into the
+    domain, and the end nodes (which only have half a cell inside) weigh
+    half.
     """
     rng = np.random.default_rng(seed)
-    w = np.asarray(_numpy(mask), dtype=float)
+    w = np.array(_numpy(mask), dtype=float)
     if w.shape != grid.shape:
         raise ValueError(f"mask has shape {w.shape}, grid is {grid.shape}")
     if w.min() < 0 or not w.sum() > 0:
         raise ValueError("mask must be non-negative and not all zero")
+    for axis, bounded in enumerate(grid.bounded):
+        if bounded:
+            ends = [slice(None), slice(None)]
+            ends[axis] = [0, -1]
+            w[tuple(ends)] *= 0.5
     nodes = rng.choice(w.size, size=count, p=(w / w.sum()).ravel())
     ix, iy = np.unravel_index(nodes, w.shape)
     jitter = rng.random((count, 2)) - 0.5
     pos = (np.stack([ix, iy], axis=1) + jitter) * grid.h
-    size = np.array([grid.nx * grid.h, grid.ny * grid.h])
-    return np.clip(pos, 0, size)
+    for axis, bounded in enumerate(grid.bounded):
+        length = (grid.nx, grid.ny)[axis] * grid.h
+        c = pos[:, axis]
+        if bounded:
+            pos[:, axis] = np.where(c < 0, -c, np.where(c > length, 2 * length - c, c))
+        else:
+            pos[:, axis] = c % length
+    return pos
 
 
 class Particles:
@@ -190,12 +215,32 @@ class Particles:
         return int(self.positions.shape[0])
 
     def _copy_to(self, backend, grid: Grid) -> Particles:
-        """A copy on a simulation's backend, moved by it."""
+        """A copy on a simulation's backend, moved by it.
+
+        Positions beyond a periodic edge are wrapped into the domain; beyond a
+        wall or an open edge they are an error.
+        """
+        pos = np.array(_numpy(self.positions), dtype=float)
+        marked = np.array(_numpy(self.marked), dtype=float)
+        for axis, bounded in enumerate(grid.bounded):
+            length = (grid.nx, grid.ny)[axis] * grid.h
+            c = pos[:, axis]
+            if bounded:
+                if len(c) and (c.min() < 0 or c.max() > length):
+                    raise ValueError(
+                        f"particles outside the domain along {'xy'[axis]}: "
+                        f"[{c.min():g}, {c.max():g}] not in [0, {length:g}]"
+                    )
+            else:
+                shift = np.floor(c / length) * length
+                pos[:, axis] -= shift
+                marked[:, axis] -= shift
         p = object.__new__(Particles)
         p._backend, p._grid = backend, grid
-        for name in ("positions", "velocity", "tau", "settling", "color", "marked"):
+        for name in ("velocity", "tau", "settling", "color"):
             a = getattr(self, name)
             setattr(p, name, None if a is None else backend.asarray(_numpy(a)))
+        p.positions, p.marked = backend.asarray(pos), backend.asarray(marked)
         return p
 
     def _channels(self):
@@ -248,36 +293,50 @@ class Particles:
             if a is not None:
                 setattr(self, name, a[keep])
 
-    def _move(self, u0, v0, u1, v1, dt: float, gravity) -> None:
+    def _move(self, u0, v0, u1, v1, dt: float, gravity, obstacle=None) -> None:
         """Move the particles over a fluid step of ``dt``.
 
         ``u0, v0`` is the velocity at the start of the step, ``u1, v1`` at its
-        end; ``gravity`` the direction the settling speed points to.
+        end; ``gravity`` the direction the settling speed points to;
+        ``obstacle`` the solid fraction, which particles do not enter.
         """
         if len(self) == 0:
             return
         b, g = self._backend, self._grid
         h = g.h
         p = self.positions
-        a = b.sample(b.stack([u0, v0]), p[:, 0] / h, p[:, 1] / h)  # (2, n)
-        q0 = p[:, 0] + dt * a[0]
-        q1 = p[:, 1] + dt * a[1]
-        c = b.sample(b.stack([u1, v1]), q0 / h, q1 / h)
         gx, gy = gravity
         norm = math.hypot(gx, gy)
         gx, gy = (gx / norm, gy / norm) if norm > 0 else (0.0, 0.0)
-        ux = 0.5 * (a[0] + c[0]) + self.settling * gx
-        uy = 0.5 * (a[1] + c[1]) + self.settling * gy
         tau = self.tau
         inertial = tau > 0
         e = _where(inertial, _xp(tau).exp(-dt / _where(inertial, tau, tau + 1)), tau * 0)
         lag = tau * (1 - e)  # 0 for tracers
-        dvx = self.velocity[:, 0] - ux
-        dvy = self.velocity[:, 1] - uy
-        x = p[:, 0] + dt * ux + dvx * lag
-        y = p[:, 1] + dt * uy + dvy * lag
-        vx = ux + dvx * e
-        vy = uy + dvy * e
+
+        def step(ux, uy):
+            """Position and velocity after dt in a uniform flow (ux, uy): exact drag."""
+            dvx = self.velocity[:, 0] - ux
+            dvy = self.velocity[:, 1] - uy
+            return (
+                p[:, 0] + dt * ux + dvx * lag,
+                p[:, 1] + dt * uy + dvy * lag,
+                ux + dvx * e,
+                uy + dvy * e,
+            )
+
+        # Heun: predict with the velocity at the start, correct with the mean of
+        # the start and the end of the step at the predicted point
+        a = b.sample(b.stack([u0, v0]), p[:, 0] / h, p[:, 1] / h)  # (2, n)
+        sx, sy = self.settling * gx, self.settling * gy
+        q0, q1, _, _ = step(a[0] + sx, a[1] + sy)
+        c = b.sample(b.stack([u1, v1]), q0 / h, q1 / h)
+        x, y, vx, vy = step(0.5 * (a[0] + c[0]) + sx, 0.5 * (a[1] + c[1]) + sy)
+        if obstacle is not None:
+            # a particle that would end the step in a solid stays where it was,
+            # at rest: it settles on the obstacle's surface
+            solid = b.sample(obstacle[None], x / h, y / h)[0] > 0.5
+            x, y = _where(solid, p[:, 0], x), _where(solid, p[:, 1], y)
+            vx, vy = _where(solid, vx * 0, vx), _where(solid, vy * 0, vy)
         coords, vels = [x, y], [vx, vy]
         marked = [self.marked[:, 0], self.marked[:, 1]]
         keep = None
@@ -329,6 +388,8 @@ class Particles:
             marked = np.asarray(arrays["particle_marked"], dtype=float)
             if marked.shape != p.positions.shape:
                 raise ValueError("marked positions do not match")
+            if not np.isfinite(marked).all():
+                raise ValueError("marked positions have NaNs or infinities")
         except (KeyError, ValueError) as e:
             raise ValueError(f"{path}: malformed particles: {e}") from e
         p.marked = marked
@@ -369,6 +430,18 @@ class Trails:
         self.image = sim.backend.asarray(
             np.broadcast_to(bg[:, None, None], (self.channels, *self.shape))
         )
+        self.reset()
+
+    def reset(self) -> None:
+        """Start the trails from where the particles are now.
+
+        Called when the trails are created: a particle's next segment starts
+        at its position then, not where it was released. The start of the
+        segments is kept with the particles (``marked``), so draw one
+        ``Trails`` per simulation at a time.
+        """
+        p = self.sim.particles
+        p.marked = p.positions.clone() if _xp(p.positions) is not np else p.positions.copy()
 
     def _pixels(self, positions):
         """Positions in domain units -> pixel coordinates, (n,) each."""
@@ -400,11 +473,15 @@ class Trails:
         x1, y1 = self._pixels(parts.positions)
         x0, y0 = self._pixels(parts.marked)
         length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+        # a path longer than half the image since the last draw is a jump (the
+        # particles were not drawn for a long time): it is not drawn
+        jump = length > 0.5 * max(self.shape)
+        length = _where(jump, length * 0, length)
         nseg = _floor(1.0 + 1.2 * length)
         nseg = nseg.astype(np.int64) if xp is np else nseg.to(xp.int64)
         speed = (parts.velocity[:, 0] ** 2 + parts.velocity[:, 1] ** 2 + 1e-6) ** 0.5
         w = b.like(np.asarray(_numpy(strength), dtype=float)) * speed**speed_power
-        w = w / nseg
+        w = _where(jump, w * 0, w / nseg)
         if xp is np:
             idx = np.repeat(np.arange(n), nseg)
             start = np.repeat(np.cumsum(nseg) - nseg, nseg)

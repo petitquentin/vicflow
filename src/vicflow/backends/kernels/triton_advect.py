@@ -185,7 +185,8 @@ def _advect_kernel(
         tl.store(out + f * n64 + offs, val, mask=mask)
 
 
-@triton.jit
+# m (the particle count) may be 1: Triton would make it a constant without .to()
+@triton.jit(do_not_specialize=["m"])
 def _sample_kernel(
     fields,  # (n_fields, nx, ny)
     px,  # (m,) positions in grid-index units

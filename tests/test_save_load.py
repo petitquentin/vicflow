@@ -659,3 +659,23 @@ def test_format_1_files_still_load():
         np.testing.assert_array_equal(loaded._u_prev, npz["u_prev"])
     loaded.run(3)  # and it runs on
     loaded.check_finite()
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda a: a.pop("particle_position"),
+        lambda a: a.update(particle_marked=a["particle_marked"] * np.nan),
+        lambda a: a.update(particle_tau=a["particle_tau"][:-1]),
+    ],
+    ids=["no positions", "NaN trail starts", "short tau"],
+)
+def test_malformed_particles_are_rejected(tmp_path, edit):
+    grid, w, kw = particles_in_a_channel()
+    Simulation(grid, w, **kw).save(tmp_path / "ok.npz")
+    with np.load(tmp_path / "ok.npz") as npz:
+        arrays = dict(npz)
+    edit(arrays)
+    np.savez(tmp_path / "bad.npz", **arrays)
+    with pytest.raises(ValueError, match="particle"):
+        Simulation.load(tmp_path / "bad.npz")

@@ -263,3 +263,33 @@ def test_fused_sampling_at_particles_matches_pytorch(grid):
     np.testing.assert_allclose(
         backend.to_numpy(out)[:, 4000:], backend.to_numpy(fields)[:, :, 0], atol=1e-6
     )
+
+
+@pytest.mark.parametrize("m", [0, 1])
+def test_fused_sampling_of_no_or_one_particle(m):
+    grid = Grid(37, 53, "open", "wall")
+    backend = fused_backend(grid)
+    fields = backend.asarray(np.random.default_rng(8).standard_normal((2, *grid.shape)))
+    px = backend.asarray(np.full(m, 3.25))
+    py = backend.asarray(np.full(m, 7.5))
+    out = backend.sample(fields, px, py)
+    assert tuple(out.shape) == (2, m)
+    backend.use_fused_kernel = False
+    np.testing.assert_allclose(
+        backend.to_numpy(out), backend.to_numpy(backend.sample(fields, px, py)), atol=1e-6
+    )
+
+
+def test_a_sampling_kernel_that_returns_nans_falls_back(monkeypatch):
+    if default_device().type not in ("cuda", "mps"):
+        pytest.skip("no GPU")
+    name = {"cuda": "triton_advect", "mps": "metal_advect"}[default_device().type]
+    module = importlib.import_module(f"vicflow.backends.kernels.{name}")
+
+    def nans(fields, px, py, boundaries):
+        return torch.full((len(fields), *px.shape), float("nan"), device=fields.device)
+
+    monkeypatch.setattr(module, "sample", nans)
+    with pytest.warns(RuntimeWarning, match="nan"):
+        backend = TorchBackend(Grid.square(16), "fd2", np.float32, default_device())
+    assert not backend.use_fused_kernel and backend._fused_sample is None

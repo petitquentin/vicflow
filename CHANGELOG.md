@@ -27,7 +27,9 @@ change the API or the default results.
   heavy particles with a response time `tau` and a `settling` speed, with
   optional colors), carried by `Simulation(particles=...)`: Heun's method
   with the velocity at both ends of a step, the drag integrated exactly.
-  They wrap, bounce off walls and leave through open edges. `Trails` draws
+  They wrap, bounce off walls, leave through open edges and rest on
+  obstacles; `gravity` (their settling direction) no longer needs a density
+  field when there are particles. `Trails` draws
   their paths into a fading image (vic2d's `-pa`, `-pb`, `-pf`, `-pd`,
   `-pnx`/`-pny`), `uniform` and `inside` place them. Fused Metal and Triton
   kernels sample the velocity at the particles.
