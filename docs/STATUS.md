@@ -102,7 +102,8 @@ checked in a clean venv on the M5.
 ## In progress
 
 Nothing. 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
-obstacles) and step 5 (particles) merged into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
+obstacles), step 5 (particles), vic2d's other particle options and two-way coupling merged
+into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
 `main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
 environment). Save/resume, `SimulationDiverged`, sources, callbacks and `frames`, `colorize`,
 image resampling. Checked before: ruff, `uv lock --check`, M5 565 tests + 1 skip (also from the
@@ -136,6 +137,41 @@ limited). Remaining:
 
 Afterwards (done 2026-12-07): recipes with a Courant-based step, then step 4 (sections below).
 
+## Particle options and two-way coupling, merged into `dev` in `43f3ed3` (2026-12-07)
+
+Branch `feat/particle-options`: `f62a853` options, `a82f1b0` coupling, `d2e0b65` review fixes.
+- vic2d's remaining particle options: `speed` per particle (`-ps`, the particle's own time
+  step), `Trails(blur=)` (`-pid`, explicit diffusion number 0.124 × blur before each draw,
+  no flux at bounded ends), `Trails(obstacle_shade=)` (`-mcm`, `(1 + m(1 − χ))/(1 + m)` per
+  draw, 1 by default as in vic2d), `colors_from(image, count)` (`-cl`/`-ca`: random pixels;
+  vic2d's mass from luminance is documented, not built in), `Release(times, counts, make,
+  seed)` (`-pa`/`-pr`: a callback, piecewise linear count, newest removed first, draws
+  seeded by seed and step count, so reproducible after load).
+- Two-way coupling (not in vic2d): `mass` per particle (excess mass / fluid density, an
+  area; ≥ 0, needs `tau > 0`). The drag is integrated as a two-body exchange with the fluid
+  around each massive particle, of local loading φ (masses deposited, then sampled): the
+  relative velocity decays at (1 + φ)/τ towards the mixture's, which only gravity changes;
+  the fluid takes the opposite of the particle's drag impulse (Δv − gravity's share),
+  deposited at mid-path with the transpose of the M4′ interpolation (`backend.deposit`:
+  momentum exact; mirrored at walls, dropped beyond open edges), divided by h², its curl
+  added at the start of the next step (`_feedback`, saved as `particle_feedback`, dropped by
+  the vorticity setter). The first version returned the drag explicitly and blew up beyond a
+  loading of ~1.5 (review: shear ×1000 in 30 steps); now stable at loading 20 (tests 0.5, 3,
+  20 with tau 1e-4 and 1e-2, checked by mutation).
+- On GPUs the deposit sums int64 fixed point: float atomics (`index_add_`) differ at every
+  run (checked on MPS), so a coupled run would neither repeat nor resume bit for bit. Scale
+  `2^62 / (16 m)` units for the largest value (no overflow even with every share on one
+  node), clamped so that all-zero values stay finite.
+- Tests: deposit = transpose of interpolation (all boundary kinds); a light settling cloud
+  weighs like the equivalent density field; the fluid's impulse equals the particle's loss;
+  the two-body solution exactly; bit-for-bit resume with massive particles (NumPy, MPS).
+  959 + 1 skip on the M5 and macao, RTX 958 + 2 skips at `d2e0b65`.
+- Cost (macao, 1M massive particles, 1024²): 12.5 ms per step against 3.5 without mass (16
+  int64 `index_add_` passes per deposit, two deposits per step with the loading). A fused
+  deposit kernel (deterministic) would help.
+- `examples/sediment.py`: a layer of heavy particles breaks into plunging fingers (settling-
+  driven convection, no density field).
+
 ## Particles (step 5), merged into `dev` in `1ae785e` (2026-12-07)
 
 Branch `feat/particles`: `f1d6d8f` feature, `5fedac0` review fixes. `vicflow.particles`
@@ -167,10 +203,8 @@ Branch `feat/particles`: `f1d6d8f` feature, `5fedac0` review fixes. `vicflow.par
   bit-for-bit resume tested (NumPy, MPS); malformed particle arrays rejected.
 - `examples/particles.py` (turbulence, heavy particles colored by starting height).
 - Tests: 928 + 1 skip on the M5 and macao, RTX (Triton) 927 + 2 skips at `5fedac0`.
-- Not done: vic2d's `-ps` (particle speed factor), `-pid` (blurring the trail image),
-  the mask multiplication of the image (`-mcm`), colors picked from an image (`-cl`/`-ca`),
-  the scheduled release (`-pa`/`-pr`: a callback with `add`/`remove` does it), particles
-  acting on the flow.
+- Not done at first, then added (next section): vic2d's `-ps`, `-pid`, `-mcm`, `-cl`/`-ca`,
+  `-pa`/`-pr`, and particles acting on the flow.
 
 ## Open boundaries and obstacles (step 4), merged into `dev` in `496209e` (2026-12-07)
 
