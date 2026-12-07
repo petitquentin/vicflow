@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import numpy as np
 
+from .grid import boundary_kind
 
-def first_difference(f: np.ndarray, axis: int, wall: bool) -> np.ndarray:
+
+def first_difference(f: np.ndarray, axis: int, boundary) -> np.ndarray:
     """``(f[i+1] - f[i-1]) / 2`` along ``axis`` (a derivative times h).
 
-    On a wall axis, the wall nodes use one-sided 2nd-order differences,
-    as vic2d's ``find_gradient_of_scalar_2nd_2d``.
+    On a wall or open axis, the end nodes use one-sided 2nd-order
+    differences, as vic2d's ``find_gradient_of_scalar_2nd_2d`` on walls.
+    ``boundary`` is a boundary type, or a bool (True: walls, False: periodic).
     """
-    if not wall:
+    if boundary_kind(boundary) == "periodic":
         return 0.5 * (np.roll(f, -1, axis) - np.roll(f, 1, axis))
     g = np.moveaxis(f, axis, 0)
     d = np.empty_like(g)
@@ -33,13 +36,13 @@ def baroclinic_source(
     h: float,
     buoyancy: float,
     gravity: tuple[float, float],
-    walls: tuple[bool, bool] = (False, False),
+    boundaries: tuple = ("periodic", "periodic"),
 ) -> np.ndarray:
     """Rate of vorticity creation by buoyancy, ``buoyancy * (g x grad(rho))``."""
     gx, gy = gravity
     out = np.zeros_like(rho)
     if gy:
-        out += gy * first_difference(rho, 0, walls[0])
+        out += gy * first_difference(rho, 0, boundaries[0])
     if gx:
-        out -= gx * first_difference(rho, 1, walls[1])
+        out -= gx * first_difference(rho, 1, boundaries[1])
     return out * (buoyancy / h)

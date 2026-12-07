@@ -31,7 +31,7 @@ import torch
 
 from ..advect import extrapolate
 from ..diffusion import MAX_DIFFUSION_NUMBER
-from ..grid import Grid
+from ..grid import Grid, boundary_kind
 from ..poisson import Poisson, Scheme
 
 Velocity = tuple[torch.Tensor, torch.Tensor]
@@ -87,10 +87,13 @@ def m4p_weights(t: torch.Tensor) -> torch.Tensor:
     )
 
 
-def node_index(i: torch.Tensor, n_nodes: int, wall: bool) -> torch.Tensor:
-    """Wrap (periodic) or reflect (walls) node indices; see vicflow.advect.node_index."""
-    if not wall:
+def node_index(i: torch.Tensor, n_nodes: int, boundary) -> torch.Tensor:
+    """Wrap (periodic), reflect (walls) or clamp (open) node indices; see vicflow.advect."""
+    kind = boundary_kind(boundary)
+    if kind == "periodic":
         return i % n_nodes
+    if kind == "open":
+        return i.clamp(0, n_nodes - 1)
     period = 2 * (n_nodes - 1)
     r = i % period
     return torch.where(r >= n_nodes, period - r, r)
@@ -102,7 +105,7 @@ def interpolate(
     dy: torch.Tensor,
     ix: torch.Tensor | int = 0,
     iy: torch.Tensor | int = 0,
-    walls: tuple[bool, bool] = (False, False),
+    boundaries: tuple = ("periodic", "periodic"),
     limit_from: int | None = None,
 ) -> torch.Tensor:
     """M4' interpolation of fields ``(k, nx, ny)`` at ``(ix + dx, iy + dy)``.
@@ -110,7 +113,7 @@ def interpolate(
     Positions are in grid-index units, split into integer node indices
     ``ix, iy`` and float offsets ``dx, dy`` so that small offsets from far
     nodes keep their precision. With the default ``ix = iy = 0``, ``dx, dy``
-    are absolute positions. ``walls`` tells which axes are walled. Fields
+    are absolute positions. ``boundaries`` are the axes' boundary types. Fields
     ``limit_from`` onwards are clipped to the range of the 4 nodes of the
     cell (see vicflow.advect).
     """
@@ -124,18 +127,20 @@ def interpolate(
     wy = m4p_weights(dy - fy)
     x0 = ix + fx.to(torch.int64) - 1
     y0 = iy + fy.to(torch.int64) - 1
-    cols = [node_index(y0 + b, ny, walls[1]) for b in range(4)]
+    cols = [node_index(y0 + b, ny, boundaries[1]) for b in range(4)]
 
     out = torch.zeros((k, *dx.shape), dtype=fields.dtype, device=fields.device)
     for a in range(4):
-        row = node_index(x0 + a, nx, walls[0]) * ny
+        row = node_index(x0 + a, nx, boundaries[0]) * ny
         for b in range(4):
             out += (wx[a] * wy[b]) * flat[:, row + cols[b]]
 
     if limit_from is not None and limit_from < k:
         lim = flat[limit_from:]
         corners = [
-            lim[:, node_index(x0 + a, nx, walls[0]) * ny + cols[b]] for a in (1, 2) for b in (1, 2)
+            lim[:, node_index(x0 + a, nx, boundaries[0]) * ny + cols[b]]
+            for a in (1, 2)
+            for b in (1, 2)
         ]
         lo = torch.minimum(torch.minimum(corners[0], corners[1]), torch.minimum(*corners[2:]))
         hi = torch.maximum(torch.maximum(corners[0], corners[1]), torch.maximum(*corners[2:]))
@@ -151,21 +156,26 @@ def odd_extension(f: torch.Tensor, axis: int) -> torch.Tensor:
     return torch.cat([zero, inner, zero, -inner.flip(0)]).movedim(0, axis)
 
 
-def second_difference(f: torch.Tensor, axis: int, wall: bool) -> torch.Tensor:
+def second_difference(f: torch.Tensor, axis: int, boundary) -> torch.Tensor:
     """See vicflow.diffusion.second_difference."""
-    if not wall:
+    kind = boundary_kind(boundary)
+    if kind == "periodic":
         return torch.roll(f, 1, axis) + torch.roll(f, -1, axis) - 2 * f
     g = f.movedim(axis, 0)
     d = torch.empty_like(g)
     d[1:-1] = g[2:] + g[:-2] - 2 * g[1:-1]
-    d[0] = -g[2] + 6 * g[1] - 5 * g[0]
-    d[-1] = -g[-3] + 6 * g[-2] - 5 * g[-1]
+    if kind == "wall":
+        d[0] = -g[2] + 6 * g[1] - 5 * g[0]
+        d[-1] = -g[-3] + 6 * g[-2] - 5 * g[-1]
+    else:
+        d[0] = g[1] - g[0]
+        d[-1] = g[-2] - g[-1]
     return d.movedim(0, axis)
 
 
-def first_difference(f: torch.Tensor, axis: int, wall: bool) -> torch.Tensor:
+def first_difference(f: torch.Tensor, axis: int, boundary) -> torch.Tensor:
     """See vicflow.buoyancy.first_difference."""
-    if not wall:
+    if boundary_kind(boundary) == "periodic":
         return 0.5 * (torch.roll(f, -1, axis) - torch.roll(f, 1, axis))
     g = f.movedim(axis, 0)
     d = torch.empty_like(g)
@@ -249,17 +259,17 @@ class TorchBackend:
         """Relative difference between a kernel and the PyTorch path on a random case."""
         # rectangular, and of the same divisibility by 16 as most grids, so that the
         # Triton variant checked here is the one used: 2^k nodes, 2^k + 1 on walled axes
-        wx, wy = self.grid.walls
-        nx, ny = 16 + wx, 32 + wy
+        bx, by = self.grid.bounded
+        nx, ny = 16 + bx, 32 + by
         g = torch.Generator().manual_seed(0)
         rand = [torch.rand((nx, ny), generator=g) * 2 - 1 for _ in range(8)]
         f0, f1, u, v, u1, v1, u2, v2 = [r.to(self.device, self.dtype) for r in rand]
         # two fields, the second one limited: both code paths of the kernel
         args = (torch.stack([f0, f1]), (u, v), (u1, v1), (u2, v2), 1.5)  # up to ~2 cells
-        walls = self.grid.walls  # the variant this backend will use
-        out = kernel(*args, walls, 1)
+        bounds = self.grid.boundaries  # the variant this backend will use
+        out = kernel(*args, bounds, 1)
         ix, iy = torch.meshgrid(torch.arange(nx), torch.arange(ny), indexing="ij")
-        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), walls, 1)
+        ref = self._advect_pytorch(*args, ix.to(self.device), iy.to(self.device), bounds, 1)
         return float((out - ref).abs().max() / ref.abs().max())
 
     def _on_device_float32(self, *tensors) -> bool:
@@ -317,15 +327,23 @@ class TorchBackend:
         gx, gy = gravity
         out = torch.zeros_like(rho)
         if gy:
-            out += gy * first_difference(rho, 0, self.grid.walls[0])
+            out += gy * first_difference(rho, 0, self.grid.boundaries[0])
         if gx:
-            out -= gx * first_difference(rho, 1, self.grid.walls[1])
+            out -= gx * first_difference(rho, 1, self.grid.boundaries[1])
         return out * (buoyancy / self.grid.h)
 
+    def curl(self, u: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+        """See vicflow.obstacles.curl."""
+        bx, by = self.grid.boundaries
+        return (first_difference(v, 0, bx) - first_difference(u, 1, by)) / self.grid.h
+
     def velocity(self, omega: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        for axis, wall in enumerate(self.grid.walls):
-            if wall:
+        for axis, kind in enumerate(self.grid.boundaries):
+            if kind == "wall":
                 omega = odd_extension(omega, axis)
+            elif kind == "open":
+                pad = self._extended_shape[axis] - omega.shape[axis]
+                omega = torch.nn.functional.pad(omega, (0, pad) if axis else (0, 0, 0, pad))
         w = torch.fft.rfft2(omega)
         nx, ny = self.grid.shape
         u = torch.fft.irfft2(w * self._u_sym, s=self._extended_shape)[:nx, :ny]
@@ -339,10 +357,10 @@ class TorchBackend:
         nsub = 1 + int(mult / MAX_DIFFUSION_NUMBER)
         m = mult / nsub
         f = field.clone()
-        wx, wy = self.grid.walls
+        bx, by = self.grid.boundaries
         ax = f.dim() - 2  # the x axis: fields may be stacked, (k, nx, ny)
         for _ in range(nsub):
-            f += m * (second_difference(f, ax, wx) + second_difference(f, ax + 1, wy))
+            f += m * (second_difference(f, ax, bx) + second_difference(f, ax + 1, by))
         return f
 
     def _advect_pytorch(
@@ -354,7 +372,7 @@ class TorchBackend:
         s: float,
         ix: torch.Tensor | None = None,
         iy: torch.Tensor | None = None,
-        walls: tuple[bool, bool] | None = None,
+        boundaries: tuple | None = None,
         limit_from: int | None = None,
     ) -> torch.Tensor:
         """RK4 backtrace from every node, then M4' interpolation of the fields.
@@ -365,16 +383,16 @@ class TorchBackend:
         """
         if ix is None or iy is None:
             ix, iy = self._ix, self._iy
-        if walls is None:
-            walls = self.grid.walls
+        if boundaries is None:
+            boundaries = self.grid.boundaries
         now, mid = torch.stack(vel_now), torch.stack(vel_mid)
         k1 = vel_end
-        k2 = interpolate(mid, -0.5 * s * k1[0], -0.5 * s * k1[1], ix, iy, walls)
-        k3 = interpolate(mid, -0.5 * s * k2[0], -0.5 * s * k2[1], ix, iy, walls)
-        k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy, walls)
+        k2 = interpolate(mid, -0.5 * s * k1[0], -0.5 * s * k1[1], ix, iy, boundaries)
+        k3 = interpolate(mid, -0.5 * s * k2[0], -0.5 * s * k2[1], ix, iy, boundaries)
+        k4 = interpolate(now, -s * k3[0], -s * k3[1], ix, iy, boundaries)
         dx = -s * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6
         dy = -s * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6
-        return interpolate(fields, dx, dy, ix, iy, walls, limit_from)
+        return interpolate(fields, dx, dy, ix, iy, boundaries, limit_from)
 
     def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
         vel_now = (u, v)
@@ -385,8 +403,8 @@ class TorchBackend:
             v_mid, v_end = extrapolate(v, v_prev, dt, dt_prev)
             vel_mid, vel_end = (u_mid, v_mid), (u_end, v_end)
         if self._use_fused and self._on_device_float32(fields, u, v, u_prev, v_prev):
-            s, walls = dt / h, self.grid.walls
-            return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, walls, limit_from)
+            s, bounds = dt / h, self.grid.boundaries
+            return self._fused_advect(fields, vel_now, vel_mid, vel_end, s, bounds, limit_from)
         return self._advect_pytorch(
             fields, vel_now, vel_mid, vel_end, dt / h, limit_from=limit_from
         )

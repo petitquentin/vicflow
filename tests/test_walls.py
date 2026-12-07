@@ -67,19 +67,19 @@ def test_spectral_is_exact_for_sine_modes_in_a_box():
 
 def test_wall_diffusion_stencil_is_vic2d_s():
     f = np.random.default_rng(1).random((7, 6))
-    d = second_difference(f, 0, wall=True)
+    d = second_difference(f, 0, boundary=True)
     np.testing.assert_allclose(d[1:-1], f[2:] + f[:-2] - 2 * f[1:-1])
     np.testing.assert_allclose(d[0], -f[2] + 6 * f[1] - 5 * f[0])
     np.testing.assert_allclose(d[-1], -f[-3] + 6 * f[-2] - 5 * f[-1])
-    np.testing.assert_allclose(second_difference(f.T, 1, wall=True), d.T)
+    np.testing.assert_allclose(second_difference(f.T, 1, boundary=True), d.T)
 
 
 def test_node_index_reflects_about_the_walls():
     i = np.arange(-6, 12)
     # 5 nodes (4 cells): ..., 2, 1, | 0 1 2 3 4 | 3 2 1 0 1 ...
     expected = [2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3]
-    np.testing.assert_array_equal(node_index(i, 5, wall=True), expected)
-    np.testing.assert_array_equal(node_index(i, 5, wall=False), i % 5)
+    np.testing.assert_array_equal(node_index(i, 5, boundary=True), expected)
+    np.testing.assert_array_equal(node_index(i, 5, boundary=False), i % 5)
 
 
 def test_interpolation_mirrors_across_walls():

@@ -80,11 +80,11 @@ def _axis(axis: int) -> int:
 def _periods(grid: Grid) -> list[tuple[float, int]]:
     """Per axis, the period of the Fourier modes and its number of samples: the
     domain on a periodic axis, the domain and its mirror image (twice the
-    length) on a walled one, so that a pattern does not have to wrap across
-    the walls."""
+    length) on a walled or open one, so that a pattern does not have to wrap
+    across its ends."""
     return [
         (n * grid.h * (2 if wall else 1), n * (2 if wall else 1))
-        for n, wall in zip((grid.nx, grid.ny), grid.walls, strict=True)
+        for n, wall in zip((grid.nx, grid.ny), grid.bounded, strict=True)
     ]
 
 
@@ -369,7 +369,7 @@ def _offsets(grid: Grid, center: tuple[float, float]) -> tuple[np.ndarray, np.nd
     """Node positions relative to ``center``, the nearest image on periodic axes."""
     x, y = grid.coords()
     d = [x - center[0], y - center[1]]
-    for i, (length, wall) in enumerate(zip(_lengths(grid), grid.walls, strict=True)):
+    for i, (length, wall) in enumerate(zip(_lengths(grid), grid.bounded, strict=True)):
         if not wall:
             d[i] -= length * np.round(d[i] / length)
     return d[0], d[1]
@@ -396,6 +396,31 @@ def vortex(
     inner = core * radius
     taper = 0.5 + 0.5 * np.cos(np.pi * np.clip((r - inner) / (radius - inner), 0.0, 1.0))
     return strength * taper
+
+
+def disk(
+    grid: Grid,
+    center: tuple[float, float],
+    radius: float,
+    *,
+    edge: float | None = None,
+) -> np.ndarray:
+    """1 inside a disk, 0 outside, with a linear ramp ``edge`` wide across its rim.
+
+    An obstacle for ``Simulation(obstacle=...)`` (a cylinder), or a mask.
+    The ramp is two cells wide by default (``edge=None``), which keeps a
+    round obstacle from turning into a staircase; ``edge=0`` gives a sharp
+    disk. Periodic axes wrap.
+    """
+    if not radius > 0:
+        raise ValueError(f"radius must be positive, got {radius!r}")
+    edge = 2 * grid.h if edge is None else float(edge)
+    if edge < 0:
+        raise ValueError(f"edge must be at least 0, got {edge!r}")
+    r = np.hypot(*_offsets(grid, center))
+    if edge == 0:
+        return (r <= radius).astype(float)
+    return np.clip(0.5 - (r - radius) / edge, 0.0, 1.0)
 
 
 def dipole(

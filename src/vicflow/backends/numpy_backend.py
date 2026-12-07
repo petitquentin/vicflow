@@ -7,6 +7,7 @@ import numpy as np
 from .. import advect as _advect
 from .. import buoyancy as _buoyancy
 from .. import diffusion as _diffusion
+from .. import obstacles as _obstacles
 from ..grid import Grid
 from ..poisson import Poisson, Scheme
 
@@ -41,14 +42,19 @@ class NumpyBackend:
         return np.stack(arrays)
 
     def baroclinic(self, rho, buoyancy, gravity):
-        return _buoyancy.baroclinic_source(rho, self.grid.h, buoyancy, gravity, self.grid.walls)
+        return _buoyancy.baroclinic_source(
+            rho, self.grid.h, buoyancy, gravity, self.grid.boundaries
+        )
+
+    def curl(self, u, v):
+        return _obstacles.curl(u, v, self.grid.h, self.grid.boundaries)
 
     def velocity(self, omega):
         return self._poisson.velocity(omega)
 
     def diffuse(self, field, nu, dt, h):
-        return _diffusion.diffuse(field, nu, dt, h, self.grid.walls)
+        return _diffusion.diffuse(field, nu, dt, h, self.grid.boundaries)
 
     def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
-        walls = self.grid.walls
-        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, walls, limit_from, dt_prev)
+        bounds = self.grid.boundaries
+        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, bounds, limit_from, dt_prev)

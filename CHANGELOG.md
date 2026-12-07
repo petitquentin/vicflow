@@ -7,6 +7,23 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Added
+- Open boundaries: `Grid(..., x_boundary="open")` (`n + 1` nodes, like
+  walls). The domain is a window on an unbounded plane: the Poisson solve
+  is free-space (the lattice Green's function of the 5-point Laplacian,
+  by FFT on a zero-padded grid), exact for the discrete system, with any
+  combination of open, periodic and walled axes. A `freestream` may cross
+  open edges; inflow carries the edge values, outflow leaves. `Grid.open`,
+  `Grid.bounded` and `Grid.boundaries`.
+- Obstacles: `Simulation(obstacle=chi)`, a solid fraction on the nodes, by
+  Brinkman penalization (one correction per step, no extra Poisson solve);
+  `sim.obstacle` can be replaced between steps; `sim.obstacle_force()` gives
+  drag and lift. `scenes.disk` makes a round obstacle with a smoothed edge.
+- `validation/cylinder_wake.py`: flow past a cylinder at Re = 140 (Strouhal
+  number and drag against the literature).
+- Save files: format 2, written only when a run has an obstacle or an open
+  axis (format 1 otherwise, which older versions read).
+
 ## [0.3.0] - 2026-12-06
 
 Long runs and live effects: saving and resuming, blow-up detection, sources

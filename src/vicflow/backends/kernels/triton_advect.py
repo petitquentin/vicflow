@@ -17,17 +17,25 @@ import torch
 import triton
 import triton.language as tl
 
+from ...grid import boundary_kind
+
 BLOCK = 256
 
 
+# boundary modes of an axis, a constexpr of the kernel
+MODES = {"periodic": 0, "wall": 1, "open": 2}
+
+
 @triton.jit
-def _index(i, n, WALL: tl.constexpr):
-    """Wrap (periodic) or reflect about both walls (WALL) a node index; n nodes."""
-    if WALL:
+def _index(i, n, MODE: tl.constexpr):
+    """Wrap (periodic, 0), reflect about both walls (1) or clamp (open, 2) a node index."""
+    if MODE == 1:
         period = 2 * (n - 1)
         r = i % period
         r = tl.where(r < 0, r + period, r)
         r = tl.where(r >= n, period - r, r)
+    elif MODE == 2:
+        r = tl.minimum(tl.maximum(i, 0), n - 1)
     else:
         r = i % n
         r = tl.where(r < 0, r + n, r)
@@ -95,7 +103,7 @@ def _advect_kernel(
     ny,
     N_FIELDS: tl.constexpr,
     LIMIT_FROM: tl.constexpr,  # fields from this one on are limited (N_FIELDS: none)
-    WX: tl.constexpr,  # walls on the x axis (else periodic)
+    WX: tl.constexpr,  # boundary mode of the x axis (MODES)
     WY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -149,12 +157,14 @@ def advect(
     vel_mid: tuple[torch.Tensor, torch.Tensor],
     vel_end: tuple[torch.Tensor, torch.Tensor],
     s: float,
-    walls: tuple[bool, bool] = (False, False),
+    boundaries: tuple = ("periodic", "periodic"),
     limit_from: int | None = None,
 ) -> torch.Tensor:
     """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``.
 
-    ``walls`` tells which axes are walled (mirror nodes), else periodic.
+    ``boundaries`` are the boundary types of the x and y axes (or bools:
+    walls or periodic): mirror nodes beyond walls, edge nodes beyond open
+    ends.
     Fields ``limit_from`` onwards are clipped to the range of their cell's
     nodes (see vicflow.advect).
     """
@@ -178,8 +188,8 @@ def advect(
             ny,
             N_FIELDS=k,
             LIMIT_FROM=k if limit_from is None else min(int(limit_from), k),
-            WX=bool(walls[0]),
-            WY=bool(walls[1]),
+            WX=MODES[boundary_kind(boundaries[0])],
+            WY=MODES[boundary_kind(boundaries[1])],
             BLOCK=BLOCK,
         )
     return out

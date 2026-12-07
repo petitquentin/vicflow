@@ -75,7 +75,7 @@ def random_flow(backend, grid, max_cells):
 
 
 # rectangular both ways, node counts not multiples of the kernel block size
-# (partial last block), every combination of periodic axes and walls
+# (partial last block), every combination of periodic axes, walls and open ends
 GRIDS = [
     Grid(96, 64),
     Grid(37, 53),
@@ -83,6 +83,11 @@ GRIDS = [
     Grid(37, 53, "wall", "wall"),
     Grid(53, 36, "periodic", "wall"),
     Grid(36, 53, "wall", "periodic"),
+    Grid(37, 53, "open", "open"),
+    Grid(53, 36, "open", "periodic"),
+    Grid(36, 53, "periodic", "open"),
+    Grid(37, 52, "open", "wall"),
+    Grid(52, 37, "wall", "open"),
 ]
 
 
@@ -125,6 +130,20 @@ def test_fused_advection_reflects_at_walls(cells):
     grid = Grid(40, 24, "wall", "wall")
     backend = fused_backend(grid)
     f = backend.asarray(np.random.default_rng(4).random((2, *grid.shape)))
+    ones = torch.ones(grid.shape, device=backend.device)
+    dt = 0.01
+    u, v = ones * (-cells * grid.h / dt), ones * (-0.6 * cells * grid.h / dt)
+    out, ref = both_paths(backend, f, u, v, dt, grid.h)
+    np.testing.assert_allclose(out, ref, atol=1e-5)
+
+
+@pytest.mark.parametrize("cells", [2.5, 37.5])
+def test_fused_advection_clamps_at_open_ends(cells):
+    """Uniform flow out of the bottom-left corner of an open box: the departure
+    points lie beyond the opposite edges, where the edge values are read."""
+    grid = Grid(40, 24, "open", "open")
+    backend = fused_backend(grid)
+    f = backend.asarray(np.random.default_rng(6).random((2, *grid.shape)))
     ones = torch.ones(grid.shape, device=backend.device)
     dt = 0.01
     u, v = ones * (-cells * grid.h / dt), ones * (-0.6 * cells * grid.h / dt)

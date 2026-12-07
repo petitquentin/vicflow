@@ -12,12 +12,19 @@ from __future__ import annotations
 
 import torch
 
+from ...grid import boundary_kind
+
+# boundary modes of an axis, as the kernel takes them
+MODES = {"periodic": 0, "wall": 1, "open": 2}
+
 SOURCE = r"""
 #include <metal_stdlib>
 using namespace metal;
 
-// wrap (periodic) or reflect about both walls (wall) a node index; n nodes
-inline int node_index(int i, int n, bool wall) {
+// wrap (periodic, mode 0), reflect about both walls (1) or clamp (open, 2) a node index
+inline int node_index(int i, int n, int mode) {
+    if (mode == 2) return clamp(i, 0, n - 1);
+    bool wall = mode == 1;
     int period = wall ? 2 * (n - 1) : n;
     int r = i % period;
     if (r < 0) r += period;
@@ -43,7 +50,7 @@ struct Stencil {
 
 // stencil at (ix + dx, iy + dy): integer node indices plus float offsets in
 // cells, so that a small offset keeps its float32 precision at any grid size
-inline Stencil stencil(int ix, int iy, float dx, float dy, int nx, int ny, bool wx, bool wy) {
+inline Stencil stencil(int ix, int iy, float dx, float dy, int nx, int ny, int wx, int wy) {
     Stencil s;
     float fx = floor(dx);
     float fy = floor(dy);
@@ -82,12 +89,12 @@ kernel void advect(device const float* fields [[buffer(0)]],
                    constant long& nx_ [[buffer(9)]],      // torch passes Python ints as int64
                    constant long& ny_ [[buffer(10)]],
                    constant long& nfields [[buffer(11)]],
-                   constant long& walls_x [[buffer(12)]],  // 1: walls on this axis, 0: periodic
+                   constant long& walls_x [[buffer(12)]],  // 0 periodic, 1 walls, 2 open
                    constant long& walls_y [[buffer(13)]],
                    constant long& limit_from [[buffer(14)]],  // first limited field
                    uint gid [[thread_position_in_grid]]) {
-    bool wx = walls_x != 0;
-    bool wy = walls_y != 0;
+    int wx = int(walls_x);
+    int wy = int(walls_y);
     int nx = int(nx_);
     int ny = int(ny_);
     int n = nx * ny;
@@ -146,12 +153,14 @@ def advect(
     vel_mid: tuple[torch.Tensor, torch.Tensor],
     vel_end: tuple[torch.Tensor, torch.Tensor],
     s: float,
-    walls: tuple[bool, bool] = (False, False),
+    boundaries: tuple = ("periodic", "periodic"),
     limit_from: int | None = None,
 ) -> torch.Tensor:
     """Advect contiguous float32 fields ``(k, nx, ny)``; velocities are ``(nx, ny)``.
 
-    ``walls`` tells which axes are walled (mirror nodes), else periodic.
+    ``boundaries`` are the boundary types of the x and y axes (or bools:
+    walls or periodic): mirror nodes beyond walls, edge nodes beyond open
+    ends.
     Fields ``limit_from`` onwards are clipped to the range of their cell's
     nodes (see vicflow.advect).
     """
@@ -163,7 +172,7 @@ def advect(
     fields = fields.contiguous()
     out = torch.empty_like(fields)
     vels = [t.contiguous() for t in (*vel_now, *vel_mid, *vel_end)]
-    wx, wy = (int(bool(w)) for w in walls)
+    wx, wy = (MODES[boundary_kind(b)] for b in boundaries)
     first = k if limit_from is None else min(int(limit_from), k)
     _lib().advect(fields, out, *vels, float(s), nx, ny, k, wx, wy, first, threads=nx * ny)
     return out

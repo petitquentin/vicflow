@@ -305,3 +305,20 @@ def test_fine_noise_on_a_coarse_grid_is_cheap():
     # only the modes the grid can hold are drawn: no gigabytes for a tiny grid
     a = scenes.noise(Grid.square(16), 0.001, seed=0)
     assert a.shape == (16, 16) and 0 < a.std() < 0.2
+
+
+def test_disk():
+    grid = Grid(64, 32, "open", "periodic")
+    d = scenes.disk(grid, (0.5, 0.25), 0.1)
+    x, y = grid.coords()
+    r = np.hypot(x - 0.5, y - 0.25)
+    assert d.min() == 0 and d.max() == 1
+    assert np.all(d[r < 0.1 - grid.h] == 1) and np.all(d[r > 0.1 + grid.h] == 0)
+    sharp = scenes.disk(grid, (0.5, 0.25), 0.1, edge=0)
+    np.testing.assert_array_equal(sharp, (r <= 0.1).astype(float))
+    # the area, to within a cell
+    assert d.sum() * grid.h**2 == pytest.approx(np.pi * 0.01, rel=0.02)
+    wrapped = scenes.disk(grid, (0.5, 0.0), 0.1)  # wraps across y = 0 (periodic)
+    assert wrapped[32, -1] > 0
+    with pytest.raises(ValueError):
+        scenes.disk(grid, (0.5, 0.5), 0.0)
