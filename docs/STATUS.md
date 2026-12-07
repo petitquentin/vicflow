@@ -101,8 +101,8 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. 2026-12-07: recipes with a Courant-based step and step 4 (open boundaries,
-obstacles) merged into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
+Nothing. 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
+obstacles) and step 5 (particles) merged into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
 `main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
 environment). Save/resume, `SimulationDiverged`, sources, callbacks and `frames`, `colorize`,
 image resampling. Checked before: ruff, `uv lock --check`, M5 565 tests + 1 skip (also from the
@@ -135,6 +135,42 @@ limited). Remaining:
    `v0.2.0`, published, `pip install` from PyPI checked.
 
 Afterwards (done 2026-12-07): recipes with a Courant-based step, then step 4 (sections below).
+
+## Particles (step 5), merged into `dev` in `1ae785e` (2026-12-07)
+
+Branch `feat/particles`: `f1d6d8f` feature, `5fedac0` review fixes. `vicflow.particles`
+(public, experimental), after vic2d's `particles.c`:
+- `Particles(positions, velocity, tau=, settling=, color=)`, domain units; `uniform`,
+  `inside` (mask or weights; wraps / folds back at the ends, end nodes weigh ½).
+  `Simulation(particles=)` keeps a copy (on its backend), `sim.particles` (setter too),
+  `add`, `remove`. Positions beyond a periodic edge wrap at attach, beyond a wall or open
+  edge raise.
+- Motion at the end of each step, after the velocity solve: Heun with the velocity at the
+  start and the end of the step, and an exponential integrator for the drag (`tau`, a time:
+  vic2d's `-pb` is a per-step fraction, `tau = f dt` with implicit Euler, dt-dependent);
+  the predictor moves like the corrector, so tracers, heavy and settling particles are
+  second order (tests: solid rotation, ratios 4). Settling along `gravity` (allowed
+  without a density when there are particles; kept by `load`). Wrap (shifting the trail
+  start), wall reflection (velocity flipped), removal through open edges; a particle that
+  would end a step in an obstacle (χ > ½) stays put, at rest (settles on it).
+- `Trails(sim, shape=, channels=3, fade=100, background=)`: fade then segments since the
+  last draw, `1 + 1.2 × length` sub-segments, bilinear, weight `strength × speed^speed_power
+  / nseg` (vic2d `-pd`, mass power left out), blend `(img + Σ f c) / (1 + Σ f)` (vic2d's is
+  sequential; equal for one particle). Starts at creation (`reset()`); paths longer than
+  half the image are skipped as jumps (review finding: a Trails created after a warm-up drew
+  the whole unwrapped journey, 1510 of 4096 pixels for one particle).
+- Fused Metal and Triton kernels `sample(fields, px, py)` (M4′ at arbitrary positions,
+  checked against PyTorch at backend creation, NaN counted as a failure). Cost on macao
+  (M5 Max), 1M particles: +0.6 ms per step at 1024², +2 ms at 2048² (plain PyTorch: +10 ms);
+  a draw 5 ms after 1 step, 20–30 ms after 10.
+- Save format 2: `particle_*` arrays (positions, velocity, tau, settling, marked, color),
+  bit-for-bit resume tested (NumPy, MPS); malformed particle arrays rejected.
+- `examples/particles.py` (turbulence, heavy particles colored by starting height).
+- Tests: 928 + 1 skip on the M5 and macao, RTX (Triton) 927 + 2 skips at `5fedac0`.
+- Not done: vic2d's `-ps` (particle speed factor), `-pid` (blurring the trail image),
+  the mask multiplication of the image (`-mcm`), colors picked from an image (`-cl`/`-ca`),
+  the scheduled release (`-pa`/`-pr`: a callback with `add`/`remove` does it), particles
+  acting on the flow.
 
 ## Open boundaries and obstacles (step 4), merged into `dev` in `496209e` (2026-12-07)
 
@@ -401,7 +437,8 @@ in 1.x, when those effects are wanted.
    (`496209e`); see the section above. Not done: moving obstacles with their own velocity,
    vic2d's no-diffusion of scalars into masks, its dynamic masks (`-dm`) and `-mf` image
    conventions, a channel inflow profile.
-5. **Particles** (vic2d `particles.c`).
+5. **Particles** (vic2d `particles.c`): done, merged into `dev` (`1ae785e`); see the section
+   above.
 6. **Scene files (TOML) and CLI**, output directory with provenance (scene copy, version, seed),
    rendering separate from simulation, real-time preview.
 7. **Performance** once advection is fused: at 4096² on the RTX, FFTs (~4 ms) and the roll-based
