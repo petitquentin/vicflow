@@ -461,6 +461,9 @@ def test_obstacles_darken_the_trails(shape):
     px, py = trails.shape
     assert trails.image[0, px // 2, py // 2] == pytest.approx(1 / 16)  # (1 / (1 + 3))^2
     assert trails.image[0, 1, 1] == pytest.approx(1.0)
+    trails.obstacle_shade = 1.0  # changed between draws: taken into account
+    trails.draw()
+    assert trails.image[0, px // 2, py // 2] == pytest.approx(1 / 32)
     no_shade = Trails(sim, fade=1e12, obstacle_shade=0.0)
     no_shade.image = no_shade.image * 0 + 1.0
     no_shade.draw()

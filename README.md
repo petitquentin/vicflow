@@ -226,8 +226,10 @@ their drag. A cloud of settling particles then sinks like a dense blob,
 dragging the fluid along: [`examples/sediment.py`](https://github.com/petitquentin/vicflow/tree/main/examples/sediment.py)
 lets a layer of heavy particles break into plunging fingers. `mass` is a
 particle's excess mass over the fluid's density (an area), and needs
-`tau > 0`; settling particles of total mass `M` per unit area weigh like a
-density `M * settling / tau` (with the default gravity and buoyancy). It
+`tau > 0`; a light loading of settling particles, of total mass `M` per unit
+area, weighs like a density `M * settling / tau` (with the default gravity
+and buoyancy, and `speed` 1). The drag is shared between the particles and
+the fluid around them exactly over a step, so heavy loadings stay stable. It
 costs about 9 ms per step for a million particles on an Apple M5 Max.
 
 One `Trails` draws a simulation's particles at a time; it starts from where

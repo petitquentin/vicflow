@@ -523,8 +523,10 @@ class Simulation:
         if _shape(value) != self.grid.shape:
             raise ValueError(f"vorticity has shape {_shape(value)}, grid is {self.grid.shape}")
         self._vorticity = self.backend.asarray(value)
-        # the velocity of the previous step no longer belongs to this flow
+        # the velocity of the previous step no longer belongs to this flow, nor
+        # the particles' drag over it
         self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
+        self._feedback = None
         self._update_velocity()
 
     @property
@@ -900,6 +902,11 @@ class Simulation:
         back from the device once.
         """
         fields = {**self._fields(), "u": self._u, "v": self._v}
+        if self._feedback is not None:
+            fields["particle feedback"] = self._feedback
+        if self._particles is not None and len(self._particles):
+            fields["particle positions"] = self._particles.positions
+            fields["particle velocities"] = self._particles.velocity
         finite = self.backend.all_finite(list(fields.values()))
         bad = [name for name, ok in zip(fields, finite, strict=True) if not ok]
         if bad:
@@ -963,7 +970,10 @@ class Simulation:
         header = {
             "format": FILE_FORMAT,
             "format_version": 2
-            if self._obstacle is not None or any(g.open) or self._particles is not None
+            if self._obstacle is not None
+            or any(g.open)
+            or self._particles is not None
+            or self._feedback is not None
             else 1,
             "vicflow_version": __version__,
             "grid": {

@@ -251,8 +251,11 @@ class Particles:
     fluid along, and a cloud of settling particles sinks like a dense blob.
     Massive particles need ``tau > 0``: the drag of a tracer is undefined.
     Settling particles whose masses add up to ``M`` per unit area weigh on
-    the fluid like a density ``M * settling / (tau * |gravity|)`` would with
-    ``buoyancy = 1``.
+    the fluid like a density ``M * speed * settling / (tau * |gravity|)``
+    would with ``buoyancy = 1``, for a light loading (``M`` well below 1):
+    the drag also drags the fluid along, so a heavy loading moves with the
+    particles as one mixture. The exchange is exact over a step whatever the
+    loading (stable for any ``tau`` and time step).
 
     A :class:`~vicflow.Simulation` takes a copy of the particles it is
     given, on its backend (device and dtype), and moves that copy; read it
@@ -298,7 +301,7 @@ class Particles:
         per = {}
         for name, default in PER_PARTICLE.items():
             per[name] = _per_particle(values.get(name, default), n, name)
-        for name in ("tau", "speed"):
+        for name in ("tau", "speed", "mass"):
             if (per[name] < 0).any():
                 raise ValueError(f"{name} must be at least 0")
         if ((per["mass"] != 0) & (per["tau"] == 0)).any():
@@ -425,27 +428,49 @@ class Particles:
         tau = self.tau
         dtp = dt * self.speed  # each particle's own time step
         inertial = tau > 0
-        e = _where(inertial, _xp(tau).exp(-dtp / _where(inertial, tau, tau + 1)), tau * 0)
-        lag = tau * (1 - e)  # 0 for tracers
+        rate = 1 / _where(inertial, tau, tau + 1)  # 1 / tau, unused for tracers
+        if self._has_mass:
+            # the particles' mass per unit area around each massive particle (the
+            # fluid's being 1): with it, the drag also moves the fluid, so the
+            # velocities relax towards each other faster, and towards the
+            # mixture's velocity rather than the fluid's
+            loading = b.deposit(self.mass[None], p[:, 0] / h, p[:, 1] / h) / h**2
+            phi = b.sample(loading, p[:, 0] / h, p[:, 1] / h)[0]
+            phi = _where((self.mass > 0) & (phi > 0), phi, phi * 0)
+        else:
+            phi = tau * 0
+        k = 1 + phi
+        e = _where(inertial, _xp(tau).exp(-k * dtp * rate), tau * 0)
+        sx, sy = self.settling * gx, self.settling * gy
 
         def step(ux, uy):
-            """Position and velocity after dtp in a uniform flow (ux, uy): exact drag."""
-            dvx = self.velocity[:, 0] - ux
-            dvy = self.velocity[:, 1] - uy
-            return (
-                p[:, 0] + dtp * ux + dvx * lag,
-                p[:, 1] + dtp * uy + dvy * lag,
-                ux + dvx * e,
-                uy + dvy * e,
-            )
+            """Position and velocity after dtp in a uniform fluid velocity (ux, uy).
+
+            The drag (and settling) integrated exactly, with the fluid around
+            the particle a free parcel of unit mass per area sharing the drag
+            with the local mass loading phi: the relative velocity r = v - u
+            decays at the rate (1 + phi) / tau towards s g / (1 + phi), and the
+            mixture's momentum u + phi v only changes by gravity. With phi = 0
+            (no feedback), the fluid's velocity stays (ux, uy).
+            """
+            out = []
+            for vel, u, s in ((self.velocity[:, 0], ux, sx), (self.velocity[:, 1], uy, sy)):
+                r0, r_inf = vel - u, s / k
+                drift = (r0 - r_inf) * tau * (1 - e) / k  # the integral of r, beyond r_inf dt
+                mix = u + phi * vel  # the mixture's momentum per area
+                gain = phi * s * rate  # gravity's push on the mixture
+                position = (mix * dtp + gain * dtp**2 / 2 + r_inf * dtp + drift) / k
+                velocity = (mix + gain * dtp + r_inf + (r0 - r_inf) * e) / k
+                out.append((position, velocity))
+            (px_, vx_), (py_, vy_) = out
+            return p[:, 0] + px_, p[:, 1] + py_, vx_, vy_
 
         # Heun: predict with the velocity at the start, correct with the mean of
         # the start and the end of the step at the predicted point
         a = b.sample(b.stack([u0, v0]), p[:, 0] / h, p[:, 1] / h)  # (2, n)
-        sx, sy = self.settling * gx, self.settling * gy
-        q0, q1, _, _ = step(a[0] + sx, a[1] + sy)
+        q0, q1, _, _ = step(a[0], a[1])
         c = b.sample(b.stack([u1, v1]), q0 / h, q1 / h)
-        x, y, vx, vy = step(0.5 * (a[0] + c[0]) + sx, 0.5 * (a[1] + c[1]) + sy)
+        x, y, vx, vy = step(0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1]))
         solid = None
         if obstacle is not None:
             # a particle that would end the step in a solid stays where it was,
@@ -459,9 +484,8 @@ class Particles:
             # gravity gave (settling / tau along it), times the mass; the fluid
             # takes the opposite, where the particle was halfway (before any
             # wrapping), spread like the velocity was read
-            g_p = self.settling / _where(inertial, tau, tau + 1)
-            ix = self.mass * ((vx - self.velocity[:, 0]) - g_p * gx * dtp)
-            iy = self.mass * ((vy - self.velocity[:, 1]) - g_p * gy * dtp)
+            ix = self.mass * ((vx - self.velocity[:, 0]) - sx * rate * dtp)
+            iy = self.mass * ((vy - self.velocity[:, 1]) - sy * rate * dtp)
             if solid is not None:  # stopped by the obstacle, which takes the impulse
                 ix, iy = _where(solid, ix * 0, ix), _where(solid, iy * 0, iy)
             mx, my = 0.5 * (p[:, 0] + x) / h, 0.5 * (p[:, 1] + y) / h
@@ -575,7 +599,7 @@ class Trails:
             raise ValueError("blur and obstacle_shade must be at least 0")
         self.blur = float(blur)
         self.obstacle_shade = float(obstacle_shade)
-        self._obstacle = (None, None)  # the obstacle last seen, and on the pixels
+        self._obstacle = (None, None, None)  # obstacle and shade last seen, the factor
         self.sim = sim
         self.shape = tuple(sim.grid.shape if shape is None else shape)
         if len(self.shape) != 2 or min(self.shape) < 2:
@@ -650,7 +674,7 @@ class Trails:
         chi = self.sim.obstacle
         if chi is None or self.obstacle_shade == 0:
             return None
-        if self._obstacle[0] is not chi:
+        if self._obstacle[0] is not chi or self._obstacle[1] != self.obstacle_shade:
             g = self.sim.grid
             if self.shape == g.shape:
                 pixels = chi
@@ -661,8 +685,8 @@ class Trails:
                 target = Grid(self.shape[0] - bx, self.shape[1] - by, *g.boundaries)
                 pixels = self.sim.backend.asarray(resample(_numpy(chi), target))
             m = self.obstacle_shade
-            self._obstacle = (chi, (1 + m * (1 - pixels)) / (1 + m))
-        return self._obstacle[1]
+            self._obstacle = (chi, m, (1 + m * (1 - pixels)) / (1 + m))
+        return self._obstacle[2]
 
     def draw(self, strength=1.0, speed_power: float = 1.0) -> None:
         """Fade the image, then draw each particle's path since the last draw.

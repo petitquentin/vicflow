@@ -384,16 +384,19 @@ class TorchBackend:
         On GPUs, float atomic additions land in a different order at every
         run, so the sums would differ in their last bits and a run would not
         repeat (nor resume bit for bit). There the shares are summed as
-        64-bit integers, in fixed point (2^39 units for the largest value:
-        a resolution of 2e-12 of it, finer than float32), which any order
-        adds up exactly.
+        64-bit integers, in fixed point, which any order adds up exactly. The
+        scale leaves room for all the shares of the call to land on one node
+        without overflow: ``2^62 / (16 m)`` units for the largest value, a
+        resolution of 1e-11 of it for a million points (finer than float32).
         """
         k = values.shape[0]
         nx, ny = self.grid.shape
         fixed = values.device.type in ("cuda", "mps")
         if fixed:
+            shares = 16 * max(values.shape[1], 1)
             vmax = values.abs().amax().clamp_min(torch.finfo(values.dtype).tiny)
-            scale = torch.exp2(39 - torch.ceil(torch.log2(vmax)))
+            bits = 62 - math.ceil(math.log2(shares)) - torch.ceil(torch.log2(vmax))
+            scale = torch.exp2(bits.clamp(-100, 100))  # finite in float32, even for zeros
         fx, fy = torch.floor(px), torch.floor(py)
         wx, wy = m4p_weights(px - fx), m4p_weights(py - fy)
         ix = fx.to(torch.int64) - 1
