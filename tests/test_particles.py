@@ -7,7 +7,7 @@ import pytest
 
 from vicflow import Grid, Simulation
 from vicflow.backends.numpy_backend import NumpyBackend
-from vicflow.particles import Particles, Trails, inside, uniform
+from vicflow.particles import Particles, Release, Trails, colors_from, inside, uniform
 
 
 def attached(grid, positions, **kw):
@@ -383,3 +383,126 @@ def test_particles_outside_the_domain():
         Simulation(
             grid, np.zeros(grid.shape), viscosity=0, dt=0.1, particles=Particles([[0.5, 1.5]])
         )
+
+
+def test_speed_runs_a_particles_time_faster():
+    grid = Grid(32, 32, "periodic", "periodic")
+    one = np.ones(grid.shape)
+    tau, speed, dt = 0.2, 0.05, 0.1
+    p = attached(grid, [[0.1, 0.5], [0.1, 0.5]], speed=[2.0, 0.5], tau=[0.0, tau])
+    for _ in range(3):
+        p._move(speed * one, 0 * one, speed * one, 0 * one, dt, (0, -1))
+    assert p.positions[0, 0] == pytest.approx(0.1 + 2 * speed * 0.3, rel=1e-12)
+    t = 0.5 * 0.3  # the heavy one lives at half speed
+    e = math.exp(-t / tau)
+    assert p.positions[1, 0] == pytest.approx(0.1 + speed * (t - tau * (1 - e)), rel=1e-12)
+    with pytest.raises(ValueError, match="speed"):
+        Particles([[0, 0]], speed=-1)
+
+
+@pytest.mark.parametrize("bounds", [("periodic", "periodic"), ("wall", "open")])
+def test_blur_diffuses_the_trails_without_losing_ink(bounds):
+    grid = Grid(16, 16, *bounds)
+    sim = lone_particle(grid, (0.5, 0.5))
+    trails = Trails(sim, fade=1e12, blur=1.0)
+    sim.particles.remove(np.array([True]))
+    img = np.zeros(trails.image.shape)
+    img[:, 8, 8] = 1.0
+    img[:, 0, 5] = 1.0  # on an edge
+    trails.image = img
+    trails.draw()
+    np.testing.assert_allclose(trails.image.sum(), 6.0, rtol=1e-9)  # no flux out
+    np.testing.assert_allclose(trails.image[0, 8, 8], 1 - 4 * 0.124)
+    np.testing.assert_allclose(trails.image[0, 9, 8], 0.124)
+    trails.blur = 3.0  # sub-stepped
+    trails.draw()
+    assert trails.image.min() >= 0
+
+
+def test_blur_on_torch_matches_numpy():
+    pytest.importorskip("torch")
+    images = []
+    for backend in ("numpy", "torch"):
+        grid = Grid(20, 12, "periodic", "wall")
+        kw = {"device": "cpu", "dtype": np.float64} if backend == "torch" else {}
+        sim = Simulation(
+            grid,
+            np.zeros(grid.shape),
+            viscosity=0,
+            dt=0.1,
+            backend=backend,
+            particles=Particles(np.zeros((0, 2))),
+            **kw,
+        )
+        trails = Trails(sim, shape=(30, 17), fade=5, blur=2.5)
+        trails.image = sim.backend.asarray(np.random.default_rng(1).random((3, 30, 17)))
+        trails.draw()
+        images.append(sim.to_numpy(trails.image))
+    np.testing.assert_allclose(images[1], images[0], atol=1e-12)
+
+
+@pytest.mark.parametrize("shape", [None, (66, 50)])
+def test_obstacles_darken_the_trails(shape):
+    grid = Grid(32, 32, "wall", "wall")
+    x, y = grid.coords()
+    chi = ((np.abs(x - 0.5) < 0.2) & (np.abs(y - 0.5) < 0.2)).astype(float)
+    sim = Simulation(
+        grid,
+        np.zeros(grid.shape),
+        viscosity=0,
+        dt=0.1,
+        obstacle=chi,
+        particles=Particles(np.zeros((0, 2))),
+    )
+    trails = Trails(sim, shape=shape, fade=1e12, obstacle_shade=3.0)
+    trails.image = trails.image * 0 + 1.0
+    trails.draw()
+    trails.draw()
+    px, py = trails.shape
+    assert trails.image[0, px // 2, py // 2] == pytest.approx(1 / 16)  # (1 / (1 + 3))^2
+    assert trails.image[0, 1, 1] == pytest.approx(1.0)
+    no_shade = Trails(sim, fade=1e12, obstacle_shade=0.0)
+    no_shade.image = no_shade.image * 0 + 1.0
+    no_shade.draw()
+    assert no_shade.image.min() == pytest.approx(1.0)
+
+
+def test_colors_from_an_image():
+    img = np.zeros((3, 40, 10))
+    img[0, :10] = 1.0  # a quarter red
+    img[2, 10:] = 1.0  # the rest blue
+    colors = colors_from(img, 20_000, seed=1)
+    assert colors.shape == (20_000, 3)
+    assert set(map(tuple, colors)) == {(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)}
+    assert (colors[:, 0] == 1).mean() == pytest.approx(0.25, abs=0.01)
+    np.testing.assert_array_equal(colors_from(img, 5, seed=2), colors_from(img, 5, seed=2))
+
+
+def test_release_follows_its_schedule(tmp_path):
+    grid = Grid.square(32)
+    x, y = grid.coords()
+    w = np.sin(2 * np.pi * x) * np.sin(2 * np.pi * y)
+
+    def make(sim, count, rng):
+        return {"positions": uniform(sim.grid, count, rng), "color": rng.random((count, 3))}
+
+    release = Release([0.1, 0.3, 0.5, 0.6], [0, 300, 300, 100], make, seed=4)
+    assert release.count(0.0) == 0 and release.count(0.2) == 150 and release.count(1.0) == 100
+    sim = Simulation(grid, w, viscosity=1e-3, dt=0.01)
+    seen = {}
+
+    def watch(s):
+        release(s)
+        seen[round(s.time, 6)] = len(s.particles)
+
+    sim.run_until(0.4, callback=watch)
+    assert seen[0.2] == 150 and seen[0.4] == 300
+    oldest = sim.to_numpy(sim.particles.positions[:100]).copy()
+    sim.save(tmp_path / "r.npz")
+    resumed = Simulation.load(tmp_path / "r.npz")
+    for s in (sim, resumed):
+        s.run_until(0.7, callback=release)
+    assert len(sim.particles) == 100
+    np.testing.assert_array_equal(resumed.particles.positions, sim.particles.positions)
+    # the newest left first: the oldest hundred are still there (moved on)
+    assert np.abs(sim.particles.positions - oldest).max() < 0.2

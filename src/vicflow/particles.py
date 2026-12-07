@@ -141,15 +141,97 @@ def inside(grid: Grid, mask, count: int, seed=None) -> np.ndarray:
     return pos
 
 
+def colors_from(image, count: int, seed=None) -> np.ndarray:
+    """``count`` colors picked from random pixels of ``image``, ``(count, channels)``.
+
+    ``image`` is ``(channels, sx, sy)`` (e.g. :func:`vicflow.image.read_color`
+    of a photo or a palette swatch, at any size), so colors come in the
+    proportions of the image's areas: vic2d's ``-cl`` and ``-ca``, which give
+    each new particle the color of a random pixel. vic2d also gives it a mass
+    ``exp(1.5 * luminance) - 0.8`` (``vicflow.scenes.luminance``), which
+    scales its ballistic coefficient (``tau = -pb * mass * dt`` here) and its
+    weight in the drawing (``strength = mass ** p`` for ``-pd``'s mass power).
+    """
+    img = np.asarray(_numpy(image), dtype=float)
+    if img.ndim != 3 or 0 in img.shape:
+        raise ValueError(f"expected an image (channels, sx, sy), got shape {img.shape}")
+    rng = np.random.default_rng(seed)
+    pixels = rng.integers(0, img.shape[1] * img.shape[2], size=count)
+    return img.reshape(img.shape[0], -1)[:, pixels].T.copy()
+
+
+class Release:
+    """A ``callback(sim)`` that keeps the number of particles on a schedule.
+
+    The count is ``counts`` at ``times``, linear in between, and the first
+    or last count outside: ``Release([0, 1, 3, 4], [0, 50_000, 50_000,
+    5_000])`` releases particles over a time unit, keeps them, then lets most
+    of them go. This is vic2d's ``-pa`` (add from step to step up to a
+    count) and ``-pr`` (remove down to a count), in time units. Use it as
+    the callback of :meth:`~vicflow.Simulation.run_until`,
+    :meth:`~vicflow.Simulation.run` or :meth:`~vicflow.Simulation.frames`.
+
+    New particles come from ``make(sim, count, rng)``, a dict of
+    :meth:`Particles.add` arguments; by default, positions drawn uniformly
+    over the domain and nothing else (give colors here if the particles have
+    some, e.g. with :func:`colors_from`). The newest particles leave first,
+    as in vic2d. The random draws depend on ``seed`` and the step count
+    only, so a run resumed from a file releases the same particles. A
+    simulation without particles gets an empty set first.
+    """
+
+    def __init__(self, times, counts, make=None, seed=0) -> None:
+        self.times = np.asarray(times, dtype=float)
+        self.counts = np.asarray(counts, dtype=float)
+        if self.times.ndim != 1 or self.times.shape != self.counts.shape or not len(self.times):
+            raise ValueError("times and counts must be two lists of the same length")
+        if np.any(np.diff(self.times) < 0) or np.any(self.counts < 0):
+            raise ValueError("times must increase and counts be at least 0")
+        self.make = make
+        self.seed = int(seed)
+
+    def count(self, time: float) -> int:
+        """The number of particles the schedule wants at ``time``."""
+        return int(round(float(np.interp(time, self.times, self.counts))))
+
+    def __call__(self, sim) -> None:
+        if sim.particles is None:
+            sim.particles = Particles(np.zeros((0, 2)))
+        parts = sim.particles
+        n, target = len(parts), self.count(sim.time)
+        if target > n:
+            rng = np.random.default_rng([self.seed, sim.step_count])
+            if self.make is None:
+                new = {"positions": uniform(sim.grid, target - n, rng)}
+            else:
+                new = self.make(sim, target - n, rng)
+            parts.add(**new)
+        elif target < n:
+            parts.remove(np.arange(n) >= target)  # the newest
+
+    def __repr__(self) -> str:
+        return (
+            f"Release(times={self.times.tolist()}, counts={self.counts.tolist()}, seed={self.seed})"
+        )
+
+
+# the arrays of one value per particle, with their defaults
+PER_PARTICLE = {"tau": 0.0, "settling": 0.0, "speed": 1.0}
+# every array of a particle set
+ARRAYS = ("positions", "velocity", *PER_PARTICLE, "color", "marked")
+
+
 class Particles:
     """A set of particles: positions, velocities, response times, settling speeds, colors.
 
     ``positions`` is ``(n, 2)`` in domain units. ``velocity`` (``(n, 2)``,
     default zero) only matters for particles with inertia; tracers take the
     fluid's. ``tau`` (response time) and ``settling`` (falling speed in
-    still fluid) are numbers or one value per particle. ``color`` (optional)
-    is ``(n, channels)``, for :class:`Trails`; without it, particles draw
-    white.
+    still fluid) are numbers or one value per particle, and so is ``speed``,
+    which makes a particle's time run that many times faster than the
+    fluid's (vic2d's ``-ps``: 2 moves twice as far along the flow per step).
+    ``color`` (optional) is ``(n, channels)``, for :class:`Trails`; without
+    it, particles draw white.
 
     A :class:`~vicflow.Simulation` takes a copy of the particles it is
     given, on its backend (device and dtype), and moves that copy; read it
@@ -164,22 +246,21 @@ class Particles:
         *,
         tau=0.0,
         settling=0.0,
+        speed=1.0,
         color=None,
     ) -> None:
-        arrays = self._check(positions, velocity, tau, settling, color, None)
-        (
-            self.positions,
-            self.velocity,
-            self.tau,
-            self.settling,
-            self.color,
-        ) = arrays
+        arrays = self._check(
+            positions, velocity, color, None, tau=tau, settling=settling, speed=speed
+        )
+        self.positions, self.velocity, self.color = arrays[:3]
+        for name, a in arrays[3].items():
+            setattr(self, name, a)
         self.marked = self.positions.copy()  # where the last trail ended
         self._backend = None
         self._grid = None
 
     @staticmethod
-    def _check(positions, velocity, tau, settling, color, channels):
+    def _check(positions, velocity, color, channels, **values):
         pos = np.array(_numpy(positions), dtype=float)
         if pos.size == 0:
             pos = pos.reshape(0, 2)
@@ -191,10 +272,12 @@ class Particles:
         vel = np.zeros((n, 2)) if velocity is None else np.array(_numpy(velocity), dtype=float)
         if vel.shape != (n, 2):
             raise ValueError(f"velocity has shape {vel.shape}, expected ({n}, 2)")
-        tau = _per_particle(tau, n, "tau")
-        if (tau < 0).any():
-            raise ValueError("tau must be at least 0")
-        settling = _per_particle(settling, n, "settling")
+        per = {}
+        for name, default in PER_PARTICLE.items():
+            per[name] = _per_particle(values.get(name, default), n, name)
+        for name in ("tau", "speed"):
+            if (per[name] < 0).any():
+                raise ValueError(f"{name} must be at least 0")
         if color is None:
             if channels:
                 raise ValueError(f"these particles have colors: give {channels} channels")
@@ -209,7 +292,7 @@ class Particles:
                 raise ValueError(f"color has {col.shape[1]} channels, these particles {channels}")
             if not np.isfinite(col).all():
                 raise ValueError("color has NaNs or infinities")
-        return pos, vel, tau, settling, col
+        return pos, vel, col, per
 
     def __len__(self) -> int:
         return int(self.positions.shape[0])
@@ -237,7 +320,7 @@ class Particles:
                 marked[:, axis] -= shift
         p = object.__new__(Particles)
         p._backend, p._grid = backend, grid
-        for name in ("velocity", "tau", "settling", "color"):
+        for name in ("velocity", *PER_PARTICLE, "color"):
             a = getattr(self, name)
             setattr(p, name, None if a is None else backend.asarray(_numpy(a)))
         p.positions, p.marked = backend.asarray(pos), backend.asarray(marked)
@@ -246,24 +329,25 @@ class Particles:
     def _channels(self):
         return None if self.color is None else int(self.color.shape[1])
 
-    def add(self, positions, velocity=None, *, tau=0.0, settling=0.0, color=None) -> None:
+    def add(self, positions, velocity=None, *, color=None, **values) -> None:
         """Add particles, with the same arguments as the constructor.
 
         Particles with colors only take more with as many channels.
         """
+        unknown = set(values) - set(PER_PARTICLE)
+        if unknown:
+            raise TypeError(f"unknown particle values {sorted(unknown)}")
         channels = self._channels()
         if channels is None and color is not None and len(self) > 0:
             raise ValueError("these particles have no colors")
-        pos, vel, tau, settling, col = self._check(
-            positions, velocity, tau, settling, color, channels
-        )
+        pos, vel, col, per = self._check(positions, velocity, color, channels, **values)
         if channels is None and col is not None:  # none so far: take the new colors
             self.color = self._like(np.zeros((0, col.shape[1])))
         conv = self._like
         self.positions = _cat([self.positions, conv(pos)])
         self.velocity = _cat([self.velocity, conv(vel)])
-        self.tau = _cat([self.tau, conv(tau)])
-        self.settling = _cat([self.settling, conv(settling)])
+        for name, a in per.items():
+            setattr(self, name, _cat([getattr(self, name), conv(a)]))
         self.marked = _cat([self.marked, conv(pos)])
         if self.color is not None:
             self.color = _cat([self.color, conv(col)])
@@ -288,7 +372,7 @@ class Particles:
         return torch.as_tensor(_numpy(a), dtype=torch.bool, device=self.positions.device)
 
     def _keep(self, keep) -> None:
-        for name in ("positions", "velocity", "tau", "settling", "color", "marked"):
+        for name in ARRAYS:
             a = getattr(self, name)
             if a is not None:
                 setattr(self, name, a[keep])
@@ -309,17 +393,18 @@ class Particles:
         norm = math.hypot(gx, gy)
         gx, gy = (gx / norm, gy / norm) if norm > 0 else (0.0, 0.0)
         tau = self.tau
+        dtp = dt * self.speed  # each particle's own time step
         inertial = tau > 0
-        e = _where(inertial, _xp(tau).exp(-dt / _where(inertial, tau, tau + 1)), tau * 0)
+        e = _where(inertial, _xp(tau).exp(-dtp / _where(inertial, tau, tau + 1)), tau * 0)
         lag = tau * (1 - e)  # 0 for tracers
 
         def step(ux, uy):
-            """Position and velocity after dt in a uniform flow (ux, uy): exact drag."""
+            """Position and velocity after dtp in a uniform flow (ux, uy): exact drag."""
             dvx = self.velocity[:, 0] - ux
             dvy = self.velocity[:, 1] - uy
             return (
-                p[:, 0] + dt * ux + dvx * lag,
-                p[:, 1] + dt * uy + dvy * lag,
+                p[:, 0] + dtp * ux + dvx * lag,
+                p[:, 1] + dtp * uy + dvy * lag,
                 ux + dvx * e,
                 uy + dvy * e,
             )
@@ -367,10 +452,10 @@ class Particles:
         out = {
             "particle_position": self.positions,
             "particle_velocity": self.velocity,
-            "particle_tau": self.tau,
-            "particle_settling": self.settling,
             "particle_marked": self.marked,
         }
+        for name in PER_PARTICLE:
+            out[f"particle_{name}"] = getattr(self, name)
         if self.color is not None:
             out["particle_color"] = self.color
         return out
@@ -378,12 +463,17 @@ class Particles:
     @classmethod
     def _from_arrays(cls, arrays: dict, path) -> Particles:
         try:
+            n = len(arrays["particle_position"])
+            per = {
+                # files of the unreleased format 2 may predate a value: its default
+                name: arrays.get(f"particle_{name}", np.full(n, default))
+                for name, default in PER_PARTICLE.items()
+            }
             p = cls(
                 arrays["particle_position"],
                 arrays["particle_velocity"],
-                tau=arrays["particle_tau"],
-                settling=arrays["particle_settling"],
                 color=arrays.get("particle_color"),
+                **per,
             )
             marked = np.asarray(arrays["particle_marked"], dtype=float)
             if marked.shape != p.positions.shape:
@@ -412,13 +502,35 @@ class Trails:
     which the image fades by 1/e towards ``background`` (vic2d's ``-pf``,
     100 by default). ``image`` is ``(channels, px, py)`` on the simulation's
     backend, to write with :func:`vicflow.image.write_image`.
+
+    Each :meth:`draw` first blurs the image by ``blur`` (vic2d's ``-pid``:
+    1 is one explicit diffusion step of diffusion number 0.124 on the image's
+    pixels, edges without flux; 0 by default), then fades it, draws the
+    paths, and with an obstacle multiplies the image by ``(1 + shade * (1 -
+    obstacle)) / (1 + shade)``: the solid darkens a little more at each draw
+    (vic2d's ``-mcm``, ``obstacle_shade``, 1 by default as there).
     """
 
-    def __init__(self, sim, shape=None, *, channels: int = 3, fade: float = 100.0, background=0.0):
+    def __init__(
+        self,
+        sim,
+        shape=None,
+        *,
+        channels: int = 3,
+        fade: float = 100.0,
+        background=0.0,
+        blur: float = 0.0,
+        obstacle_shade: float = 1.0,
+    ):
         if sim.particles is None:
             raise ValueError("this simulation has no particles")
         if not fade > 0:
             raise ValueError(f"fade must be positive, got {fade!r}")
+        if not blur >= 0 or not obstacle_shade >= 0:
+            raise ValueError("blur and obstacle_shade must be at least 0")
+        self.blur = float(blur)
+        self.obstacle_shade = float(obstacle_shade)
+        self._obstacle = (None, None)  # the obstacle last seen, and on the pixels
         self.sim = sim
         self.shape = tuple(sim.grid.shape if shape is None else shape)
         if len(self.shape) != 2 or min(self.shape) < 2:
@@ -454,6 +566,59 @@ class Trails:
             out.append(positions[:, axis] * (scale / length))
         return out
 
+    def _blurred(self, image):
+        """One draw's blur: explicit diffusion, sub-stepped like the flow's."""
+        number = 0.124 * self.blur
+        steps = 1 + int(number / 0.125)
+        number /= steps
+        xp = _xp(image)
+        for _ in range(steps):
+            change = image * 0
+            for axis, bounded in enumerate(self.sim.grid.bounded):
+                dim = axis + 1
+                if not bounded:
+                    if xp is np:
+                        change += np.roll(image, 1, dim) + np.roll(image, -1, dim) - 2 * image
+                    else:
+                        change += image.roll(1, dim) + image.roll(-1, dim) - 2 * image
+                else:  # no flux through the ends
+                    d = image.diff(dim=dim) if xp is not np else np.diff(image, axis=dim)
+                    pad = [(0, 0)] * 3
+                    lo, hi = list(pad), list(pad)
+                    lo[dim], hi[dim] = (1, 0), (0, 1)
+                    if xp is np:
+                        change += np.pad(d, hi) - np.pad(d, lo)
+                    else:
+                        import torch.nn.functional as F
+
+                        widths = [0, 0, 0, 0]  # last dim first
+                        widths[2 * (2 - dim) + 1] = 1
+                        after = F.pad(d, widths)
+                        widths = [0, 0, 0, 0]
+                        widths[2 * (2 - dim)] = 1
+                        change += after - F.pad(d, widths)
+            image = image + number * change
+        return image
+
+    def _shading(self):
+        """The obstacle's darkening factor on the image's pixels, or None."""
+        chi = self.sim.obstacle
+        if chi is None or self.obstacle_shade == 0:
+            return None
+        if self._obstacle[0] is not chi:
+            g = self.sim.grid
+            if self.shape == g.shape:
+                pixels = chi
+            else:
+                from .image import resample
+
+                bx, by = g.bounded
+                target = Grid(self.shape[0] - bx, self.shape[1] - by, *g.boundaries)
+                pixels = self.sim.backend.asarray(resample(_numpy(chi), target))
+            m = self.obstacle_shade
+            self._obstacle = (chi, (1 + m * (1 - pixels)) / (1 + m))
+        return self._obstacle[1]
+
     def draw(self, strength=1.0, speed_power: float = 1.0) -> None:
         """Fade the image, then draw each particle's path since the last draw.
 
@@ -462,13 +627,22 @@ class Trails:
         pass a per-particle ``strength`` for that); ``speed_power=0`` makes
         slow and fast particles draw alike.
         """
-        sim, parts = self.sim, self.sim.particles
-        b = sim.backend
+        parts = self.sim.particles
+        if self.blur > 0:
+            self.image = self._blurred(self.image)
         factor = math.exp(-1.0 / self.fade)
         self.image = self._background + (self.image - self._background) * factor
         n = len(parts)
-        if n == 0:
-            return
+        if n > 0:
+            self._draw_paths(parts, strength, speed_power)
+        shade = self._shading()
+        if shade is not None:
+            self.image = self.image * shade
+
+    def _draw_paths(self, parts, strength, speed_power) -> None:
+        sim = self.sim
+        b = sim.backend
+        n = len(parts)
         xp = _xp(parts.positions)
         x1, y1 = self._pixels(parts.positions)
         x0, y0 = self._pixels(parts.marked)

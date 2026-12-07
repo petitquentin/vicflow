@@ -224,8 +224,13 @@ for k in sim.frames(0.01, until=4.0):
 One `Trails` draws a simulation's particles at a time; it starts from where
 they are when it is created (`reset()` starts again).
 `sim.particles.add(...)` and `sim.particles.remove(...)` change the set
-between steps (from a `callback`, to release particles over time like
-vic2d's `-pa`). A million particles add about 0.6 ms per step at 1024² on an
+between steps. vic2d's other particle options have their counterparts:
+`Release(times, counts)` is a callback that adds and removes particles on a
+schedule (`-pa`, `-pr`); `colors_from(image, count)` picks colors from random
+pixels of an image (`-cl`, `-ca`); `speed` makes particles move faster or
+slower than the flow (`-ps`); `Trails(blur=)` blurs the trails a little at
+each draw (`-pid`) and `Trails(obstacle_shade=)` darkens them in obstacles
+(`-mcm`). A million particles add about 0.6 ms per step at 1024² on an
 Apple M5 Max (a fused kernel samples the velocity), and a draw takes a few
 milliseconds. The particles are saved with the simulation; the trails
 image is not (save it as an array if needed).

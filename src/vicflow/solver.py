@@ -53,6 +53,7 @@ PARTICLE_ARRAYS = (
     "particle_velocity",
     "particle_tau",
     "particle_settling",
+    "particle_speed",
     "particle_marked",
     "particle_color",
 )
