@@ -7,7 +7,7 @@ what was done (with commit hashes), what is in progress, what comes next.*
 
 | Repository / branch | Content |
 |---|---|
-| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.3.0`, on PyPI); changes only through PRs from `dev`. |
+| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.4.0`, on PyPI); changes only through PRs from `dev`. |
 | `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, PyTorch backend with fused GPU kernels, walls, density, color, benchmarks. Only branch besides `main`. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
@@ -101,10 +101,20 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. 2026-12-09: step 6 (scene files, CLI, run directories, preview) merged into `dev`
-in `a95a5b4` (section below), not released. Before, 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
-obstacles), step 5 (particles), vic2d's other particle options and two-way coupling merged
-into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
+Nothing. **Release 0.4.0: released 2026-12-09** (branch `release/0.4.0`, PR #4, tag `v0.4.0`
+on `main` at `162d6b7`, published to PyPI by `publish.yml` after the user approved the `pypi`
+environment). Recipes with a Courant-based step, step 4 (open boundaries, obstacles), step 5
+(particles), vic2d's other particle options and two-way coupling, step 6 (scene files, CLI, run
+directories, preview); sections below. Checked before: ruff, `uv lock --check`, `twine check`,
+macao M5 Max 1048 tests (1043 + 1 skip from the built wheel in a clean Python 3.13 venv: the 5
+example scenes are not found outside the repository), RTX 1042 + 6 skips (matplotlib absent,
+MPS only); TestPyPI dry run `0.4.0.dev8` (CI green on every job) installed and tested on macao
+(1043 + 1 skip) and the RTX (1037 + 7 skips). Fixed on the way: a flaky test
+(`test_particles_from_a_release_only_and_from_the_color_field`, a turbulent scene without a seed,
+so a random one; about 1 seed in 10 carried the particles past its margin; now `seed = 1`). The
+PR's macOS CI jobs got no GitHub runner twice (cancelled after 15 min, `ci-ok` blocking the
+merge); the third rerun passed. After: `pip install "vicflow[torch,preview]==0.4.0"` from PyPI
+in a clean venv on macao (torch 2.15.0), 1043 tests + 1 skip pass. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
 `main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
 environment). Save/resume, `SimulationDiverged`, sources, callbacks and `frames`, `colorize`,
 image resampling. Checked before: ruff, `uv lock --check`, M5 565 tests + 1 skip (also from the
