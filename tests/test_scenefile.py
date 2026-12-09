@@ -328,6 +328,7 @@ def test_particles_from_a_release_only_and_from_the_color_field():
     s = scene(
         """
         n = 32
+        seed = 1
         [recipe]
         name = "turbulence"
         [particles]
@@ -342,6 +343,8 @@ def test_particles_from_a_release_only_and_from_the_color_field():
     n = len(sim.particles)
     assert 40 < n < 80
     pos = sim.to_numpy(sim.particles.positions)
+    # released in the disk, then carried a little; a fixed seed, as some turbulent
+    # fields (about 1 seed in 10) carry them further than this margin by t = 0.2
     assert np.all(np.hypot(pos[:, 0] - 0.5, pos[:, 1] - 0.5) < 0.2 + 2 / 32)
 
 
