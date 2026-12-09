@@ -193,8 +193,12 @@ blocks, cylinder, particles, marbling), each run by `tests/test_runs.py`.
   one module in a process (now isolated in `sys.modules`). Fixed, with tests. Python inputs:
   only the top-level `.py` files of the folder are copied (subpackages are not).
 - Tests: M5 1045 passed, RTX 1041 + 4 skips (matplotlib absent there; MPS-only test).
-- **Before merging into `dev`**: the user tries `vicflow preview` in a real window (only
-  tested headless).
+- 2026-12-09: the user tried `vicflow preview` in a real window: works well. Asked for
+  more controls; added `p` pause, `.` one step, `+`/`-` speed levels (-4 slow motion: one
+  step per image, redraws further apart; +3: 8x the time stepped between images), `1 2 3`
+  brush modes, `c` paint colors (`[preview] brush_colors`, else `brush_color` then the
+  scene's palette), `b` previous image, `z` stop the flow, `h` help overlay
+  (`preview.KEYS`). M5 1048 passed, RTX 1042 + 6 skips (matplotlib absent).
 - Not done: replaying brush strokes at a higher resolution (record the preview's strokes as
   a source), video output, EXR. On the RTX, `run.json` says vicflow 0.1.0: the version comes
   from the package installed in `.venv-cu126`, not from the tree on `PYTHONPATH`.

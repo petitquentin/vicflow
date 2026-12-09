@@ -185,11 +185,10 @@ def _preview(args) -> int:
 
     scene = _load(args)
     preview = Preview(scene, n=args.n, image=args.image, **_backend(args))
-    print(
-        "mouse: drag to push (m: dye, spin), [ ] brush size, n next image, space pause, "
-        "r restart, s save, q quit",
-        flush=True,
-    )
+    from .preview import HELP
+
+    print("mouse: drag to push, 2 to paint, 3 to spin (right button: the other way)")
+    print(HELP, flush=True)
     preview.show()
     return 0
 

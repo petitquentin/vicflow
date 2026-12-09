@@ -893,6 +893,13 @@ def _preview(data, spec: dict) -> dict:
     }
     if "brush_density" in t:
         preview["brush_density"] = t.get("brush_density", convert=_number)
+    if "brush_colors" in t:
+        colors = t.get("brush_colors")
+        if not isinstance(colors, list) or not colors:
+            raise SceneError("[preview].brush_colors must be a list of colors")
+        preview["brush_colors"] = [
+            _color(c, f"[preview].brush_colors[{i}]") for i, c in enumerate(colors)
+        ]
     if preview["n"] < 4:
         raise SceneError("[preview].n must be at least 4")
     if preview["image"] not in [i["name"] for i in spec["images"]]:

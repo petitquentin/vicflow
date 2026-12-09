@@ -265,14 +265,30 @@ image = "color"         # the [[images]] shown first
 brush_radius = 0.03
 brush_color = "#ffffff" # the paint
 brush_density = 1.0     # optional: paint this density too (heavy paint sinks)
+brush_colors = ["#8e3b24", "#23356b"]  # optional: the colors `c` goes through
 spin = 50.0             # vorticity per unit time of the spin brush
 max_speed = 2.0         # the push brush's top speed
 ```
 
-`vicflow preview scene.toml` runs the scene in a window. Mouse: drag to push
-the fluid; `m` switches to paint, then to spin (the right button spins the
-other way). Keys: `[` `]` brush size, `n` next image, space pause, `r`
-restart, `s` save the image (a PNG at the simulation's resolution), `q` quit.
+`vicflow preview scene.toml` runs the scene in a window. The mouse pushes the
+fluid along a drag (push brush), paints the brush color (dye brush) or spins
+up a vortex while held (spin brush; the right button spins the other way).
+
+| key | |
+|---|---|
+| `p`, space | pause / go on (paused, the brush still works) |
+| `.` | one step |
+| `+` / `-` | faster / slower: more steps between two images, or slow motion |
+| `1` `2` `3` | push, dye, spin brush (`m`: the next one) |
+| `[` / `]` | smaller / larger brush |
+| `c` | next paint color: `brush_colors`, or `brush_color` then the scene's palette |
+| `n` / `b` | next / previous image |
+| `z` | stop the flow (vorticity set to zero; the paint stays) |
+| `r` | restart from time 0 |
+| `s` | save the image shown (a PNG at the simulation's resolution) |
+| `h` | show the keys in the window |
+| `q`, esc | quit |
+
 Nothing the brush does is recorded in the scene.
 
 ## The run directory

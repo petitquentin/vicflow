@@ -11,9 +11,13 @@ Mouse, with the left button (the right one turns the other way in spin mode):
   density: heavy or light paint);
 - **spin**: hold to spin up a vortex under the pointer.
 
-Keys: ``m`` next brush mode, ``[`` / ``]`` smaller / larger brush, ``n``
-next image, space pause, ``r`` restart, ``s`` save the image shown (a PNG at
-the simulation's resolution, in the current directory), ``q`` quit.
+Keys (:data:`KEYS`; ``h`` shows them in the window): ``p`` or space pause,
+``.`` one step, ``+`` / ``-`` faster / slower, ``1`` ``2`` ``3`` push, dye or
+spin (``m`` the next one), ``[`` / ``]`` smaller / larger brush, ``c`` next
+paint color (``[preview] brush_colors``, or the scene's palette), ``n`` /
+``b`` next / previous image, ``z`` stop the flow (the vorticity set to zero:
+the paint stays where it is), ``r`` restart, ``s`` save the image shown (a
+PNG at the simulation's resolution, in the current directory), ``q`` quit.
 
 The brush is a source (:class:`Brush`), usable in any simulation: its
 strokes enter the next step. Nothing it does is recorded in the scene.
@@ -36,6 +40,26 @@ from .runs import auto_range, field_array, render
 from .scenefile import Scene
 
 MODES = ("push", "dye", "spin")
+KEYS = (
+    ("p, space", "pause / go on"),
+    (".", "one step (paused)"),
+    ("+ / -", "faster / slower"),
+    ("1 2 3", "brush: push, dye, spin"),
+    ("m", "next brush"),
+    ("[ / ]", "smaller / larger brush"),
+    ("c", "next paint color"),
+    ("n / b", "next / previous image"),
+    ("z", "stop the flow"),
+    ("r", "restart"),
+    ("s", "save the image"),
+    ("h", "this help"),
+    ("q, esc", "quit"),
+)
+"""The preview's keys and what they do."""
+HELP = "\n".join(f"{k:>9}   {what}" for k, what in KEYS)
+# speed levels: above 0, the time stepped between two redraws doubles at each
+# level; below 0, one step per redraw, and the redraws slow down
+FASTEST, SLOWEST = 3, -4
 # how fast held paint covers the fluid under the brush (per unit time)
 DYE_RATE = 20.0
 # the share of the brush color a drag deposits on each stroke
@@ -209,8 +233,11 @@ class Preview:
         names = [i["name"] for i in scene.spec["images"]]
         self.image_index = names.index(image or settings["image"])
         self.paused = False
+        self.speed = 0
         self.radius = settings["brush_radius"]
         self.mode = "push"
+        self.colors = brush_colors(scene)
+        self.color_index = 0
         self._last = None  # the pointer's position at the last move, while a button is down
         sim = self.scene.simulation(**self.options)
         nx, ny = sim.grid.shape
@@ -233,6 +260,18 @@ class Preview:
             self.fig.canvas.mpl_disconnect(handler)
         self.timer = self.fig.canvas.new_timer(interval=1)
         self.timer.add_callback(self.tick)
+        self._help = self.fig.text(
+            0.01,
+            0.94,
+            HELP,
+            va="top",
+            ha="left",
+            family="monospace",
+            fontsize=9,
+            color="white",
+            bbox={"facecolor": "black", "alpha": 0.7, "edgecolor": "none"},
+            visible=False,
+        )
 
     @property
     def image(self) -> dict:
@@ -246,7 +285,7 @@ class Preview:
         self.brush = Brush(
             sim.grid,
             radius=self.radius,
-            color=s["brush_color"],
+            color=self.colors[self.color_index],
             density=s.get("brush_density"),
             spin=s["spin"],
             max_speed=s["max_speed"],
@@ -306,29 +345,44 @@ class Preview:
         self.fig.canvas.draw_idle()
 
     def _status(self) -> str:
-        paused = "  [paused]" if self.paused else ""
+        state = "paused" if self.paused else f"speed {self.speed:+d}"
         return (
             f"t = {self.sim.time:.3f}   {self.image['name']}   brush: {self.mode}, "
-            f"r = {self.radius:.3g}{paused}"
+            f"r = {self.radius:.3g}   [{state}]   h: help"
         )
 
+    def _step(self) -> None:
+        self.sim.step()
+        if self.release is not None:
+            self.release(self.sim)
+        if self.trails is not None and self.sim.time >= self._next_draw:
+            # as often as in a run, so that the trails fade as there
+            t = self.scene.spec["trails"]
+            self.trails.draw(t["strength"], t["speed_power"])
+            period = self.scene.spec["run"]["interval"] / t["draws"]
+            self._next_draw = (math.floor(self.sim.time / period + 1e-9) + 1) * period
+
     def tick(self) -> None:
-        """Step for about ``budget`` seconds, then redraw."""
+        """Step for a while (``budget`` seconds at speed 0), then redraw.
+
+        Paused, the simulation steps only while the brush is at work.
+        """
         if not self.paused or self.brush.active:
-            end = time.perf_counter() + self.budget
-            while True:
-                self.sim.step()
-                if self.release is not None:
-                    self.release(self.sim)
-                if self.trails is not None and self.sim.time >= self._next_draw:
-                    # as often as in a run, so that the trails fade as there
-                    t = self.scene.spec["trails"]
-                    self.trails.draw(t["strength"], t["speed_power"])
-                    period = self.scene.spec["run"]["interval"] / t["draws"]
-                    self._next_draw = (math.floor(self.sim.time / period + 1e-9) + 1) * period
-                if self.paused or time.perf_counter() >= end:
-                    break
+            if self.paused or self.speed < 0:
+                self._step()
+            else:
+                end = time.perf_counter() + self.budget * 2**self.speed
+                while True:
+                    self._step()
+                    if time.perf_counter() >= end:
+                        break
         self.redraw()
+
+    def set_speed(self, level: int) -> None:
+        """Speed level: 0 the default, + faster (more steps between redraws), - slower."""
+        self.speed = max(SLOWEST, min(FASTEST, int(level)))
+        # slower: one step per redraw, the redraws further apart
+        self.timer.interval = 1 if self.speed >= 0 else int(25 * 2**-self.speed)
 
     # -- input --
 
@@ -360,24 +414,45 @@ class Preview:
         self._last = None
         self.brush.release()
 
+    def set_mode(self, mode: str) -> None:
+        self.mode = self.brush.mode = mode
+
     def _key(self, event) -> None:
         key = event.key
-        if key == " ":
+        images = len(self.scene.spec["images"])
+        if key in (" ", "p"):
             self.paused = not self.paused
+        elif key == ".":
+            self.paused = True
+            self._step()
+        elif key in ("+", "="):
+            self.set_speed(self.speed + 1)
+        elif key in ("-", "_"):
+            self.set_speed(self.speed - 1)
+        elif key in ("1", "2", "3"):
+            self.set_mode(MODES[int(key) - 1])
         elif key == "m":
-            self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
-            self.brush.mode = self.mode
+            self.set_mode(MODES[(MODES.index(self.mode) + 1) % len(MODES)])
         elif key in ("[", "]"):
             self.radius *= 1 / 1.25 if key == "[" else 1.25
             self.brush.radius = self.radius
-        elif key == "n":
-            self.image_index = (self.image_index + 1) % len(self.scene.spec["images"])
+        elif key == "c":
+            self.color_index = (self.color_index + 1) % len(self.colors)
+            self.brush.color = np.asarray(self.colors[self.color_index], dtype=float)
+        elif key in ("n", "b"):
+            self.image_index = (self.image_index + (1 if key == "n" else -1)) % images
+        elif key == "z":
+            self.sim.vorticity = self.sim.vorticity * 0  # the velocity follows
         elif key == "r":
             self.restart()
         elif key == "s":
             self.save()
+        elif key == "h":
+            self._help.set_visible(not self._help.get_visible())
         elif key in ("q", "escape"):
             self.plt.close(self.fig)
+            return
+        else:
             return
         self.redraw()
 
@@ -394,3 +469,35 @@ class Preview:
         """Open the window and run until it is closed."""
         self.timer.start()
         self.plt.show()
+
+
+def brush_colors(scene: Scene) -> list:
+    """The paint colors ``c`` goes through: ``[preview] brush_colors``, or else
+    ``brush_color`` then the colors of the scene's palette (that of its recipe,
+    or of its first color block with one)."""
+    settings = scene.spec["preview"]
+    if "brush_colors" in settings:
+        return [list(c) for c in settings["brush_colors"]]
+    colors = [list(settings["brush_color"])]
+    palette = None
+    recipe = scene.spec.get("recipe", {})
+    if "palette" in recipe:
+        palette = recipe["palette"]
+    elif "name" in recipe:
+        import inspect
+
+        from . import recipes
+
+        palette = inspect.signature(getattr(recipes, recipe["name"])).parameters["palette"].default
+    else:
+        for block in scene.spec.get("color", []):
+            if "palette" in block:
+                palette = block["palette"]
+                break
+    if palette is not None:
+        from .palettes import get
+
+        for c in get(palette).colors:
+            if not any(np.allclose(c, d) for d in colors):
+                colors.append([float(x) for x in c])
+    return colors

@@ -157,3 +157,61 @@ def test_a_push_counts_the_steps_since_the_last_one():
     brush._push = lambda segments, elapsed: pushes.append(elapsed) or real(segments, elapsed)
     sim.step()
     assert pushes == [pytest.approx(start)]  # the time since the press, not one step
+
+
+def test_preview_keys(preview):
+    from vicflow.preview import FASTEST, KEYS, SLOWEST
+
+    assert {k for keys, _ in KEYS for k in keys.replace(",", " ").split()} >= {"p", "h", "z"}
+    preview._key(event(preview, key="p"))
+    assert preview.paused
+    t, steps = preview.sim.time, preview.sim.step_count
+    preview._key(event(preview, key="."))  # one step
+    assert preview.sim.step_count == steps + 1 and preview.sim.time > t
+    preview.tick()
+    assert preview.sim.step_count == steps + 1  # still paused
+    preview._key(event(preview, key="p"))
+    assert not preview.paused
+    for _ in range(10):
+        preview._key(event(preview, key="+"))
+    assert preview.speed == FASTEST
+    for _ in range(20):
+        preview._key(event(preview, key="-"))
+    assert preview.speed == SLOWEST and preview.timer.interval > 100
+    steps = preview.sim.step_count
+    preview.tick()
+    assert preview.sim.step_count == steps + 1  # slow motion: one step per image
+    preview._key(event(preview, key="3"))
+    assert preview.brush.mode == "spin"
+    preview._key(event(preview, key="1"))
+    assert preview.brush.mode == "push"
+    preview._key(event(preview, key="b"))
+    assert preview.image["name"] == "vorticity"  # wraps around backwards
+    preview._key(event(preview, key="h"))
+    assert preview._help.get_visible()
+    preview._key(event(preview, key="unbound"))  # ignored
+
+
+def test_preview_colors_and_stop(preview):
+    # [preview] brush_color first, then the palette of the color blocks (none here)
+    assert len(preview.colors) == 1
+    first = preview.brush.color.copy()
+    preview._key(event(preview, key="c"))
+    np.testing.assert_array_equal(preview.brush.color, first)
+    preview.sim.vorticity = preview.sim.vorticity + 5.0 * np.ones(preview.sim.grid.shape)
+    preview._key(event(preview, key="z"))
+    assert np.abs(preview.sim.to_numpy(preview.sim.u)).max() == 0
+
+
+def test_brush_colors():
+    from vicflow import palettes
+    from vicflow.preview import brush_colors
+
+    s = Scene.from_dict({"n": 16, "recipe": {"name": "stripes"}})
+    colors = brush_colors(s)
+    assert colors[0] == [1.0, 1.0, 1.0]
+    assert len(colors) == 1 + len(palettes.get("ember").colors)  # the recipe's default
+    s = Scene.from_dict(
+        {"n": 16, "recipe": {"name": "stripes"}, "preview": {"brush_colors": ["#f00", "#00f"]}}
+    )
+    assert brush_colors(s) == [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
