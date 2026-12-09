@@ -15,8 +15,9 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > color, validated against vic2d, with a NumPy reference backend and a PyTorch
 > backend (CUDA, Apple Silicon, CPU) whose advection runs as a fused native
 > kernel on GPUs (Triton, Metal); runs can be saved and resumed, and sources
-> stir or feed the flow while it runs. Obstacles, open boundaries and scene
-> files come next.
+> stir or feed the flow while it runs, past obstacles and through open
+> boundaries. Particles and trails, and scene files run by the `vicflow`
+> command (with a live preview), are experimental.
 
 ## Installation
 
