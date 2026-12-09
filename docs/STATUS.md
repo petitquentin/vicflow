@@ -101,8 +101,8 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-**Step 6, scene files, CLI, run directories, preview**: branch `feat/scenes-cli` (section
-below), not merged yet. Before: 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
+Nothing. 2026-12-09: step 6 (scene files, CLI, run directories, preview) merged into `dev`
+in `a95a5b4` (section below), not released. Before, 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
 obstacles), step 5 (particles), vic2d's other particle options and two-way coupling merged
 into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
 `main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
@@ -138,7 +138,7 @@ limited). Remaining:
 
 Afterwards (done 2026-12-07): recipes with a Courant-based step, then step 4 (sections below).
 
-## Scene files, CLI, run directories, live preview (step 6), branch `feat/scenes-cli` (2026-12-09)
+## Scene files, CLI, run directories, live preview (step 6), merged into `dev` in `a95a5b4` (2026-12-09)
 
 Scope chosen by the user: everything at once, preview included; scenes from a recipe, from
 blocks or from Python; raw fields float32 by default, float16 on request. Format reference:
@@ -576,7 +576,7 @@ in 1.x, when those effects are wanted.
 5. **Particles** (vic2d `particles.c`): done, merged into `dev` (`1ae785e`); see the section
    above.
 6. **Scene files (TOML) and CLI**, output directory with provenance, rendering separate from
-   simulation, real-time preview: done on `feat/scenes-cli` (section above).
+   simulation, real-time preview: done, merged into `dev` (`a95a5b4`; section above).
 7. **Performance** once advection is fused: at 4096² on the RTX, FFTs (~4 ms) and the roll-based
    diffusion (~4 ms) dominate; fuse the diffusion or make it spectral. With walls, the Poisson
    solve runs on the odd extension (twice the size per walled axis): a 4096² box takes 33 ms per
