@@ -8,6 +8,20 @@ change the API or the default results.
 ## [Unreleased]
 
 ### Added
+- Scene files and the `vicflow` command (experimental): a run described in
+  TOML (`vicflow.scenefile`, format in `docs/scene-files.md`), from a recipe,
+  from blocks (the functions of `vicflow.scenes`, PNG images, Python
+  functions) or both, with sources, particles and trails; `--n` changes the
+  resolution only, `--set key=value` any key. `vicflow run` writes a run
+  directory (`vicflow.runs`): the scene with every default filled in, copies
+  of its inputs, provenance (versions, git commit, device, command),
+  per-frame statistics, images, optional raw fields (float32 or float16) and
+  checkpoints at frame times. `vicflow resume` goes on from the last
+  checkpoint (bit for bit, also to a later time), `vicflow render` draws the
+  images again from the raw fields, `vicflow preview` runs a scene live in a
+  matplotlib window, stirred and painted with the mouse
+  (`vicflow.preview.Brush`, a source; `pip install "vicflow[preview]"`),
+  `vicflow check` and `vicflow list`. Examples in `examples/scenes/`.
 - Open boundaries: `Grid(..., x_boundary="open")` (`n + 1` nodes, like
   walls). The domain is a window on an unbounded plane: the Poisson solve
   is free-space (the lattice Green's function of the 5-point Laplacian,
