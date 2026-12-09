@@ -1,13 +1,13 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-06. Update this file at the end of every work session:
+*Last updated: 2026-12-09. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
 
 | Repository / branch | Content |
 |---|---|
-| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.1.0`, on PyPI); changes only through PRs from `dev`. |
+| `petitquentin/vicflow` `main` | Stable, tagged versions (latest: `v0.3.0`, on PyPI); changes only through PRs from `dev`. |
 | `petitquentin/vicflow` `dev` | Validated work: reference cases, NumPy solver, PyTorch backend with fused GPU kernels, walls, density, color, benchmarks. Only branch besides `main`. |
 | `petitquentin/vic2d` `fix/macos-build` | Fork of Mark Stock's vic2d: macOS build and legacy bug fixes. Draft PR #1 is *inside the fork* only, as a record. |
 
@@ -101,7 +101,20 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. **Release 0.2.0: released 2026-12-04** (PR #2, tag `v0.2.0` on `main` at `e67f846`,
+Nothing. 2026-12-09: step 6 (scene files, CLI, run directories, preview) merged into `dev`
+in `a95a5b4` (section below), not released. Before, 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
+obstacles), step 5 (particles), vic2d's other particle options and two-way coupling merged
+into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
+`main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
+environment). Save/resume, `SimulationDiverged`, sources, callbacks and `frames`, `colorize`,
+image resampling. Checked before: ruff, `uv lock --check`, M5 565 tests + 1 skip (also from the
+built wheel in a clean Python 3.13 venv), RTX 564 + 2 skips; TestPyPI dry run `0.3.0.dev5`
+(CI green on every job) installed and tested on the M5 (torch 2.15.0, 565) and the RTX
+(torch 2.14.1+cu126, 564; the wheel unpacked next to the existing venv, which has no pip).
+After: `pip install "vicflow[torch]==0.3.0"` from PyPI in a clean venv on the M5, 565 tests
+pass (uv needed `--refresh` for a few minutes after publishing: its index cache).
+
+**Release 0.2.0: released 2026-12-04** (PR #2, tag `v0.2.0` on `main` at `e67f846`,
 published to PyPI by `publish.yml`). 2026-12-06: `pip install "vicflow[torch]==0.2.0"` from PyPI
 checked in a clean Python 3.13 venv on the M5 (torch 2.15.0, MPS): NumPy and torch runs with
 `courant`, a recipe. Record of the release:
@@ -123,8 +136,193 @@ limited). Remaining:
 1. Done: date set in CHANGELOG, `release/0.2.0` merged into `dev`, PR `dev` → `main`, tag
    `v0.2.0`, published, `pip install` from PyPI checked.
 
-Afterwards: a 4096²–8192² run of `<gallery>/stripes-recipe/stripes.py` on the RTX with
-`courant`, recipes with a Courant-based step, then step 4 below.
+Afterwards (done 2026-12-07): recipes with a Courant-based step, then step 4 (sections below).
+
+## Scene files, CLI, run directories, live preview (step 6), merged into `dev` in `a95a5b4` (2026-12-09)
+
+Scope chosen by the user: everything at once, preview included; scenes from a recipe, from
+blocks or from Python; raw fields float32 by default, float16 on request. Format reference:
+`docs/scene-files.md`; examples `examples/scenes/*.toml` (stripes, rayleigh_taylor from
+blocks, cylinder, particles, marbling), each run by `tests/test_runs.py`.
+- `vicflow.scenefile`: TOML (stdlib `tomllib`, no new dependency) → a checked spec with every
+  default filled in (`Scene.spec`). Unknown keys are errors with a suggestion; every mistake
+  is a one-line `SceneError` naming the table. `n` changes the resolution only; values in
+  cell sizes (`"2e-3 h"`); blocks = the functions of `vicflow.scenes` (arguments read from
+  their signatures), plus `constant`, `interface` (tanh), `layers` with values, `image`,
+  `luminance`, `python`; `factor`, `offset`, `op = "multiply"`, `color` (tints a scalar
+  block). Seeds: `scenes._child(seed, 4, field, block)` (recipes use key 3), so adding a
+  block does not change the others; a missing seed is drawn (< 1e9) and recorded. Sources,
+  particles (placement weights, palette / color / colors from the field or an image, a
+  `Release` schedule), trails. `--set a.b.0=value` (TOML value).
+- `vicflow.runs`: `Run.create` / `Run.resume` / `go`, `render_run`. The run directory holds
+  `scene.toml` (verbatim), `scene.json` (the resolved spec, itself a scene that resolves to
+  itself: tested), `inputs/` (copies of images and Python files; the spec points there, so
+  the run no longer needs the originals), `run.json` (versions, git commit and dirty flag
+  when run from a checkout, platform, device, GPU name, kernel, command, sessions, status
+  finished / diverged / interrupted / failed, image ranges), `stats.csv`, `images/<name>/`,
+  `raw/frame_*.npz`, `checkpoints/frame_NNNNN/` (state, trails image, `checkpoint.json` with
+  the image ranges), written in a temporary folder and renamed whole: an interrupted
+  checkpoint leaves the previous one (tested). Checkpoints at frame times; resume skips the
+  frame already written, truncates `stats.csv` to the checkpoint and refuses an earlier
+  `--until`. `vicflow run --until` keeps the file's frame interval.
+  Bit for bit after resume on NumPy and MPS (tested, also from an interrupted run), except
+  the trails on a GPU (atomic sums: last bits vary between any two runs, as documented in
+  `particles.py`). Images and raw fields are drawn and written in a thread (one job running,
+  one waiting): 2048×1024 RT on the RTX, 10 frames + raw: 3.87 → 1.97 s, identical outputs.
+  Auto range of vorticity / speed images: grows over the run (a first-frame rule saturated
+  the stripes, which start at rest); `render_run` uses the max over all raw frames.
+- `vicflow.preview`: matplotlib window (`preview` extra; matplotlib added to the dev group,
+  so `Palette.from_matplotlib`'s test no longer skips on the M5). `Brush` is a source
+  (`impulsive = True`): push = curl of a Gaussian velocity impulse along the drag, the moves
+  of a step merged into one stroke at the pointer's speed in sim time (one cap, overlap of
+  the samples normalized), dye = relax color (and optionally density) towards
+  the brush, spin = vorticity rate while held. Keys m, [, ], n, space, r, s, q; matplotlib's
+  own key handler is disconnected. Tested headless (Agg, synthetic events); **the real
+  window has not been tried by hand yet**.
+- `vicflow.cli` (`vicflow` script, `python -m vicflow`): run, resume, render, preview,
+  check, list. Exit codes 1 (scene error), 3 (blow-up), 130 (Ctrl-C).
+- Review (code-reviewer agent) found: resumed images used the interrupted session's ranges;
+  a checkpoint torn by Ctrl-C mismatched `run.json`; scene mistakes ending in tracebacks and
+  half-made run directories; Python inputs copied without their sibling modules; brush speed
+  depending on the mouse event rate; `--until` changing the frame interval; a GPU→CPU copy
+  of the color at every release step; preview trails ignoring the scene. All fixed, with
+  regression tests (the ranges one checked by mutation). Scene parameters are checked when
+  the file is read; `Run.create` removes what it made if the start fails.
+- Second review pass: the push brush still divided the moves by one step while held (now
+  by the time since the last push or the press); two scenes with a `helpers.py` each shared
+  one module in a process (now isolated in `sys.modules`). Fixed, with tests. Python inputs:
+  only the top-level `.py` files of the folder are copied (subpackages are not).
+- Tests: M5 1045 passed, RTX 1041 + 4 skips (matplotlib absent there; MPS-only test).
+- 2026-12-09: the user tried `vicflow preview` in a real window: works well. Asked for
+  more controls; added `p` pause, `.` one step, `+`/`-` speed levels (-4 slow motion: one
+  step per image, redraws further apart; +3: 8x the time stepped between images), `1 2 3`
+  brush modes, `c` paint colors (`[preview] brush_colors`, else `brush_color` then the
+  scene's palette), `b` previous image, `z` stop the flow, `h` help overlay
+  (`preview.KEYS`). M5 1048 passed, RTX 1042 + 6 skips (matplotlib absent).
+- Not done: replaying brush strokes at a higher resolution (record the preview's strokes as
+  a source), video output, EXR. On the RTX, `run.json` says vicflow 0.1.0: the version comes
+  from the package installed in `.venv-cu126`, not from the tree on `PYTHONPATH`.
+
+## Particle options and two-way coupling, merged into `dev` in `43f3ed3` (2026-12-07)
+
+Branch `feat/particle-options`: `f62a853` options, `a82f1b0` coupling, `d2e0b65` review fixes.
+- vic2d's remaining particle options: `speed` per particle (`-ps`, the particle's own time
+  step), `Trails(blur=)` (`-pid`, explicit diffusion number 0.124 × blur before each draw,
+  no flux at bounded ends), `Trails(obstacle_shade=)` (`-mcm`, `(1 + m(1 − χ))/(1 + m)` per
+  draw, 1 by default as in vic2d), `colors_from(image, count)` (`-cl`/`-ca`: random pixels;
+  vic2d's mass from luminance is documented, not built in), `Release(times, counts, make,
+  seed)` (`-pa`/`-pr`: a callback, piecewise linear count, newest removed first, draws
+  seeded by seed and step count, so reproducible after load).
+- Two-way coupling (not in vic2d): `mass` per particle (excess mass / fluid density, an
+  area; ≥ 0, needs `tau > 0`). The drag is integrated as a two-body exchange with the fluid
+  around each massive particle, of local loading φ (masses deposited, then sampled): the
+  relative velocity decays at (1 + φ)/τ towards the mixture's, which only gravity changes;
+  the fluid takes the opposite of the particle's drag impulse (Δv − gravity's share),
+  deposited at mid-path with the transpose of the M4′ interpolation (`backend.deposit`:
+  momentum exact; mirrored at walls, dropped beyond open edges), divided by h², its curl
+  added at the start of the next step (`_feedback`, saved as `particle_feedback`, dropped by
+  the vorticity setter). The first version returned the drag explicitly and blew up beyond a
+  loading of ~1.5 (review: shear ×1000 in 30 steps); now stable at loading 20 (tests 0.5, 3,
+  20 with tau 1e-4 and 1e-2, checked by mutation).
+- On GPUs the deposit sums int64 fixed point: float atomics (`index_add_`) differ at every
+  run (checked on MPS), so a coupled run would neither repeat nor resume bit for bit. Scale
+  `2^62 / (16 m)` units for the largest value (no overflow even with every share on one
+  node), clamped so that all-zero values stay finite.
+- Tests: deposit = transpose of interpolation (all boundary kinds); a light settling cloud
+  weighs like the equivalent density field; the fluid's impulse equals the particle's loss;
+  the two-body solution exactly; bit-for-bit resume with massive particles (NumPy, MPS).
+  959 + 1 skip on the M5 and macao, RTX 958 + 2 skips at `d2e0b65`.
+- Cost (macao, 1M massive particles, 1024²): 12.5 ms per step against 3.5 without mass (16
+  int64 `index_add_` passes per deposit, two deposits per step with the loading). A fused
+  deposit kernel (deterministic) would help.
+- `examples/sediment.py`: a layer of heavy particles breaks into plunging fingers (settling-
+  driven convection, no density field).
+
+## Particles (step 5), merged into `dev` in `1ae785e` (2026-12-07)
+
+Branch `feat/particles`: `f1d6d8f` feature, `5fedac0` review fixes. `vicflow.particles`
+(public, experimental), after vic2d's `particles.c`:
+- `Particles(positions, velocity, tau=, settling=, color=)`, domain units; `uniform`,
+  `inside` (mask or weights; wraps / folds back at the ends, end nodes weigh ½).
+  `Simulation(particles=)` keeps a copy (on its backend), `sim.particles` (setter too),
+  `add`, `remove`. Positions beyond a periodic edge wrap at attach, beyond a wall or open
+  edge raise.
+- Motion at the end of each step, after the velocity solve: Heun with the velocity at the
+  start and the end of the step, and an exponential integrator for the drag (`tau`, a time:
+  vic2d's `-pb` is a per-step fraction, `tau = f dt` with implicit Euler, dt-dependent);
+  the predictor moves like the corrector, so tracers, heavy and settling particles are
+  second order (tests: solid rotation, ratios 4). Settling along `gravity` (allowed
+  without a density when there are particles; kept by `load`). Wrap (shifting the trail
+  start), wall reflection (velocity flipped), removal through open edges; a particle that
+  would end a step in an obstacle (χ > ½) stays put, at rest (settles on it).
+- `Trails(sim, shape=, channels=3, fade=100, background=)`: fade then segments since the
+  last draw, `1 + 1.2 × length` sub-segments, bilinear, weight `strength × speed^speed_power
+  / nseg` (vic2d `-pd`, mass power left out), blend `(img + Σ f c) / (1 + Σ f)` (vic2d's is
+  sequential; equal for one particle). Starts at creation (`reset()`); paths longer than
+  half the image are skipped as jumps (review finding: a Trails created after a warm-up drew
+  the whole unwrapped journey, 1510 of 4096 pixels for one particle).
+- Fused Metal and Triton kernels `sample(fields, px, py)` (M4′ at arbitrary positions,
+  checked against PyTorch at backend creation, NaN counted as a failure). Cost on macao
+  (M5 Max), 1M particles: +0.6 ms per step at 1024², +2 ms at 2048² (plain PyTorch: +10 ms);
+  a draw 5 ms after 1 step, 20–30 ms after 10.
+- Save format 2: `particle_*` arrays (positions, velocity, tau, settling, marked, color),
+  bit-for-bit resume tested (NumPy, MPS); malformed particle arrays rejected.
+- `examples/particles.py` (turbulence, heavy particles colored by starting height).
+- Tests: 928 + 1 skip on the M5 and macao, RTX (Triton) 927 + 2 skips at `5fedac0`.
+- Not done at first, then added (next section): vic2d's `-ps`, `-pid`, `-mcm`, `-cl`/`-ca`,
+  `-pa`/`-pr`, and particles acting on the flow.
+
+## Open boundaries and obstacles (step 4), merged into `dev` in `496209e` (2026-12-07)
+
+Branch `feat/open-boundaries`: `605d460` feature, `0fdb7de` review fixes.
+- `Grid(..., "open")`: `n + 1` nodes; `Grid.open`, `.bounded`, `.boundaries`. Poisson
+  (`poisson.py`): free-space solve, exact for the 5-point system, as one FFT of a zero-padded
+  grid (Hockney–Eastwood). Both axes open: lattice Green's function, by quadrature for
+  `max(|m|, |n|) <= 48` (composite Gauss, 0.04 s) and Martinsson & Rodin's expansion to r⁻⁴
+  beyond (agree to 1.5e-11). One axis open: per mode of the other axis (FFT or odd extension),
+  the closed-form line Green's function `r^|m| / (1/r - r)` (`-|m|/2` for the mean mode). Any
+  combination with periodic and walled axes. Tests: a vorticity in a larger window gives the
+  same ψ and velocity to 1e-13 (all 5 combinations, past the quadrature radius); Lamb–Oseen
+  converges at order 2. `"spectral"` and `vic2d_mean_flow` rejected on open grids.
+- Beyond open edges, the vorticity is zero (advection and diffusion: a per-field mode,
+  `zero_outside`, in NumPy, torch, Metal and Triton); density, color and velocity take the
+  edge values (clamped indices, zero-flux diffusion). The review found that reading the edge
+  value for the vorticity fed vorticity on an inflow edge in at every step (circulation ×7).
+- Obstacles, `Simulation(obstacle=chi)` (`obstacles.py`): Brinkman penalization, one
+  correction per step: after each solve `u *= 1 - chi`, and `-curl(chi u)` is added at the
+  start of the next step. No extra Poisson solve (vic2d iterates up to 100). The fluid slips
+  by about `sqrt(nu dt)` (Stokes' first problem: erf profile within 0.5 % once the face is
+  moved by less than a cell). `sim.obstacle` setter (drops the time-extrapolation history),
+  `scenes.disk`. Density and color are not kept out of the solid (vic2d blocks their
+  diffusion into masks: not done).
+- Forces: `obstacle_impulse()`, the momentum removed since t = 0 (float64 host total plus a
+  device partial sum folded every 64 steps; saved and restored, bit for bit). The first
+  version, `obstacle_force()` = momentum removed in one step / its length, was wrong after
+  short steps (one correction leaves a residual that the next step removes again: ×1.7 at
+  0.5 dt, ×73 at 0.01 dt); the impulse's rate over an interval is right whatever the steps
+  (`frames` vs regular steps: 3 %).
+- Validation, `validation/cylinder_wake.py`: cylinder at Re = 140 in an open 1 × 0.5 box,
+  macao (M5 Max, MPS): Cd / St = 1.401 / 0.171 (26 cells per D), 1.350 / 0.179 (51),
+  1.331 / 0.182 (102), against St 0.181 (Williamson 1988) and Cd 1.33–1.35 for Re 100–200
+  (Henderson 1995; his value at 140 not checked). `examples/cylinder.py` (dye bands, Re 1000).
+- Save format 2 (obstacle array, open grids, impulse in the state), written only when needed;
+  format 1 otherwise (0.3.0 reads it; it would silently drop an obstacle, hence format 2).
+- Setup memory for open grids (the symbols are built in float64 on the host): 4.1 GB peak at
+  4096² open on both axes, 1.7 GB with one open axis (README).
+- Tests: 882 + 1 skip on the M5 and on macao; RTX (CUDA, Triton) 881 + 2 skips at `0fdb7de`
+  (the merge only adds the recipes change, which does not touch the kernels).
+
+## Recipes with a Courant-based step, merged into `dev` in `5e2a6a3` (2026-12-07)
+
+Branch `feat/courant-recipes` (`5cb25cc`). `recipes.COURANT = 2`: every recipe passes
+`courant=2` with its former `dt` as the largest step; examples step with `frames`, the README
+runs recipes with `run_until`. Calibration on macao, 2048², color error (rms / std) against
+C = 0.25 a quarter of the way through: C = 0.5: 2–5 %, C = 2: 9–12 %, fixed dt: 9–14 %; later
+the runs differ by their chaos at any step (RT: correlation 0.23 between C = 0.5 and 0.25 at
+t = 3). None blew up. Cost at 2048: 1.5× (stripes), 1.9× (RT), 4.4× (turbulence) the fixed
+steps. Courant numbers the fixed steps reached (M5, max over the run): 1024: stripes 2.6, RT
+2.5, turbulence 5.1; ×2 per doubling. Check: `examples/stripes.py --n 4096` on macao to t = 6,
+stable, 8 min (GPU shared), frames in macao `~/stripes4096/`.
 
 ## Sources, callbacks and frames, merged into `dev` (2026-12-06)
 
@@ -301,6 +499,42 @@ Commits `6124193` (feature), `eb7e2ae` (review fixes; the review found no correc
   grid. vic2d writes 8-bit color with a factor 256 instead of 255 (outputs ~0.4 % too bright);
   vicflow uses 255.
 
+## Magma 19 at full size on macao-cri (2026-12-07)
+
+`img19` at its own size: 12288², walls, ν = κ = κ_color = 1e-8 (Re = 1e8), the initial fields of
+`<gallery>/stripes-recipe/stripes.py` (seed 19), gravity (0, 1), `time_order=2`, step capped at
+4/1024 (vic2d's `-cn 50` there) with a Courant limit (10, then 5: see below). Scripts and outputs in
+`<gallery>/stripes-recipe/12288/` (`magma19.py`, `magma19_resume.py`); full-size 16-bit frames
+(~715 MB each) and checkpoints (4.2 GB) stay on macao in `~/magma19/`.
+- **macao-cri**: Apple M5 Max, 40 GPU cores, 128 GB, macOS 27.2; free only in time slots given by
+  the user. Set up with uv (`~/.local/bin/uv`) and a copy of the tree in `~/vicflow-dev`
+  (`uv sync` is fine there: MPS, torch 2.15). 0.81 s/step at 12288² with density + RGB, ~32 GB.
+  Writing a 16-bit 12289² PNG with pypng takes 15-35 s on one core while the GPU waits.
+  Spotlight indexing the output directory seemed to halve the speed for a few minutes:
+  `touch <dir>/.metadata_never_index`.
+- `limiter="scalars"`: blew up at t ≈ 2.2 (max |u| 0.6 → 1.8 in 0.2 time units), frames to
+  t = 2 fine (`~/magma19-blowup-limiter-scalars/`).
+- `limiter="all"`: stable much longer, max |u| ≈ 0.4-0.6 to t = 3.5, then a jet along the
+  left wall (x ≈ 60-180 cells) reached 1.2 at t = 3.985 (stopped by the script's guard).
+  First guess: at ν = 1e-8 the wall boundary layer, √(ν t) ≈ 1e-4, is about one cell.
+- Resumed from the t = 3 checkpoint with ν = κ = 1e-7 (layer ~4 cells,
+  `~/magma19/resume-nu1e-7/`): the same left-wall jet, only delayed by ~0.1 (max |u| 0.69 at
+  t = 3.95, then 0.73 → 0.89 → 1.09 between t = 4.01 and 4.09, at x = 15-107 cells: the same
+  acceleration ~4 as the ν = 1e-8 runaway; stopped by hand at t = 4.09, end of the slot). So
+  viscosity at this level does not cure it.
+- **Done: resumed from the t = 3 checkpoint with `courant=5`, ν = 1e-8, `limiter="all"`, to
+  t = 6** (`~/magma19/resume-cn5/`, frames every 0.25, `magma19_12288_checkpoint_latest.npz`
+  at t = 6): 6272 steps in 107 min, 0.86 s/step. The left-wall jet stayed at 0.68 through
+  t = 4.1 (1.2 and rising with `courant=10`), so the runaway was a large-step instability at
+  the walls (~10 cells/step), like the 8192² order-1 blow-up that dt/2 cured. Later max |u|
+  0.7-1.0 in plumes, then a jet climbing the right wall from the bottom-right corner, 1.0 →
+  1.40 between t = 5 and 6, plateauing (images there look physical: wall layer shedding small
+  vortices). dt ends at 2.9e-4 (Courant-bound), vs vic2d's fixed 3.9e-3 with `-cn 50`.
+  Final images `<gallery>/stripes-recipe/12288/resume-cn5/` (t = 5.75 and 6.00 at full size,
+  previews of every frame). Not tried: whether `courant=5` with `limiter="scalars"` is enough.
+- Memory: an LM Studio `omlx-server` (56 GB) next to the run (75 GB footprint after `load`)
+  made macao swap, 17 s/step instead of 0.86, until it was unloaded.
+
 ## Benchmark against vic2d (for a possible paper)
 
 `benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`, merged into `dev` and deleted): Mark Stock's img19 recipe at
@@ -335,11 +569,14 @@ in 1.x, when those effects are wanted.
    vic2d's variable diffusivity (`-tdf`), heat sources (`-qf`), radial gravity (`-rgrav`),
    strong stratification (`-dr`).
 3. **Color**: done, merged into `dev` (`c040135`); see the section above.
-4. **Masks (obstacles), open boundaries, freestream inflow**. Open boundaries: free-space Poisson
-   (Hockney–Eastwood) instead of vic2d's Biot–Savart treecode. Target: flow past a cylinder at Re = 140.
-5. **Particles** (vic2d `particles.c`).
-6. **Scene files (TOML) and CLI**, output directory with provenance (scene copy, version, seed),
-   rendering separate from simulation, real-time preview.
+4. **Masks (obstacles), open boundaries, freestream inflow**: done, merged into `dev`
+   (`496209e`); see the section above. Not done: moving obstacles with their own velocity,
+   vic2d's no-diffusion of scalars into masks, its dynamic masks (`-dm`) and `-mf` image
+   conventions, a channel inflow profile.
+5. **Particles** (vic2d `particles.c`): done, merged into `dev` (`1ae785e`); see the section
+   above.
+6. **Scene files (TOML) and CLI**, output directory with provenance, rendering separate from
+   simulation, real-time preview: done, merged into `dev` (`a95a5b4`; section above).
 7. **Performance** once advection is fused: at 4096² on the RTX, FFTs (~4 ms) and the roll-based
    diffusion (~4 ms) dominate; fuse the diffusion or make it spectral. With walls, the Poisson
    solve runs on the odd extension (twice the size per walled axis): a 4096² box takes 33 ms per

@@ -7,6 +7,7 @@ import numpy as np
 from .. import advect as _advect
 from .. import buoyancy as _buoyancy
 from .. import diffusion as _diffusion
+from .. import obstacles as _obstacles
 from ..grid import Grid
 from ..poisson import Poisson, Scheme
 
@@ -18,7 +19,7 @@ class NumpyBackend:
     def __init__(self, grid: Grid, poisson: Scheme, dtype=None) -> None:
         self.dtype = np.dtype(np.float64 if dtype is None else dtype)
         self.grid = grid
-        self._poisson = Poisson(grid, poisson)
+        self._poisson = Poisson(grid, poisson, streamfunction=False)
 
     def asarray(self, a) -> np.ndarray:
         return np.array(a, dtype=self.dtype)
@@ -41,14 +42,41 @@ class NumpyBackend:
         return np.stack(arrays)
 
     def baroclinic(self, rho, buoyancy, gravity):
-        return _buoyancy.baroclinic_source(rho, self.grid.h, buoyancy, gravity, self.grid.walls)
+        return _buoyancy.baroclinic_source(
+            rho, self.grid.h, buoyancy, gravity, self.grid.boundaries
+        )
+
+    def sample(self, fields, px, py):
+        """Fields ``(k, nx, ny)`` at positions in grid-index units: ``(k, *px.shape)``."""
+        return _advect.interpolate(fields, px, py, self.grid.boundaries)
+
+    def deposit(self, values, px, py):
+        """Values ``(k, m)`` at grid-index positions onto the nodes, ``(k, nx, ny)``."""
+        return _advect.deposit(values, px, py, self.grid.shape, self.grid.boundaries)
+
+    def curl(self, u, v):
+        return _obstacles.curl(u, v, self.grid.h, self.grid.boundaries)
 
     def velocity(self, omega):
         return self._poisson.velocity(omega)
 
-    def diffuse(self, field, nu, dt, h):
-        return _diffusion.diffuse(field, nu, dt, h, self.grid.walls)
+    def diffuse(self, field, nu, dt, h, zero_outside=False):
+        return _diffusion.diffuse(field, nu, dt, h, self.grid.boundaries, zero_outside)
 
-    def advect(self, fields, u, v, dt, h, u_prev=None, v_prev=None, limit_from=None, dt_prev=None):
-        walls = self.grid.walls
-        return _advect.advect(fields, u, v, dt, h, u_prev, v_prev, walls, limit_from, dt_prev)
+    def advect(
+        self,
+        fields,
+        u,
+        v,
+        dt,
+        h,
+        u_prev=None,
+        v_prev=None,
+        limit_from=None,
+        dt_prev=None,
+        zero_outside=0,
+    ):
+        bounds = self.grid.boundaries
+        return _advect.advect(
+            fields, u, v, dt, h, u_prev, v_prev, bounds, limit_from, dt_prev, zero_outside
+        )

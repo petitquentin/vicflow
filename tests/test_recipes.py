@@ -51,6 +51,7 @@ def test_recipes_are_the_same_scene_at_every_resolution(name):
     make = getattr(recipes, name)
     a, b = make(64, seed=2), make(128, seed=2)
     assert a["dt"] == b["dt"]
+    assert a["courant"] == b["courant"] == recipes.COURANT
     assert b["viscosity"] == pytest.approx(a["viscosity"] / 2)
     for key in ("vorticity", "density"):
         if key in a and np.ptp(a[key]) > 0:

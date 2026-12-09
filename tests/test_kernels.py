@@ -75,7 +75,7 @@ def random_flow(backend, grid, max_cells):
 
 
 # rectangular both ways, node counts not multiples of the kernel block size
-# (partial last block), every combination of periodic axes and walls
+# (partial last block), every combination of periodic axes, walls and open ends
 GRIDS = [
     Grid(96, 64),
     Grid(37, 53),
@@ -83,6 +83,11 @@ GRIDS = [
     Grid(37, 53, "wall", "wall"),
     Grid(53, 36, "periodic", "wall"),
     Grid(36, 53, "wall", "periodic"),
+    Grid(37, 53, "open", "open"),
+    Grid(53, 36, "open", "periodic"),
+    Grid(36, 53, "periodic", "open"),
+    Grid(37, 52, "open", "wall"),
+    Grid(52, 37, "wall", "open"),
 ]
 
 
@@ -90,13 +95,15 @@ GRIDS = [
 @pytest.mark.parametrize("time_order", [1, 2])
 @pytest.mark.parametrize("limit_from", [None, 0, 1, 2])
 @pytest.mark.parametrize("k", [3, 5])  # 5: vorticity, density and RGB
-def test_fused_advection_matches_pytorch(grid, time_order, limit_from, k):
+@pytest.mark.parametrize("zero_outside", [0, 1])  # 1: the vorticity reads 0 beyond open ends
+def test_fused_advection_matches_pytorch(grid, time_order, limit_from, k, zero_outside):
     backend = fused_backend(grid)
     fields = backend.asarray(np.random.default_rng(0).standard_normal((k, *grid.shape)))
     u, v, dt = random_flow(backend, grid, max_cells=6)
     prev = (0.8 * u + 0.1, 1.1 * v - 0.05) if time_order == 2 else (None, None)
 
-    out, ref = both_paths(backend, fields, u, v, dt, grid.h, *prev, limit_from)
+    args = (fields, u, v, dt, grid.h, *prev, limit_from, None, zero_outside)
+    out, ref = both_paths(backend, *args)
     # float32 rounding only: an indexing error would show up as an O(1) difference
     assert np.abs(out - ref).max() < 1e-4 * np.abs(ref).max()
 
@@ -130,6 +137,25 @@ def test_fused_advection_reflects_at_walls(cells):
     u, v = ones * (-cells * grid.h / dt), ones * (-0.6 * cells * grid.h / dt)
     out, ref = both_paths(backend, f, u, v, dt, grid.h)
     np.testing.assert_allclose(out, ref, atol=1e-5)
+
+
+@pytest.mark.parametrize("cells", [2.5, 37.5])
+@pytest.mark.parametrize("limit_from", [None, 0])
+def test_fused_advection_clamps_at_open_ends(cells, limit_from):
+    """Uniform flow out of the bottom-left corner of an open box: the departure
+    points lie beyond the opposite edges, where the edge values are read (or
+    zero, for the first field)."""
+    grid = Grid(40, 24, "open", "open")
+    backend = fused_backend(grid)
+    f = backend.asarray(np.random.default_rng(6).random((2, *grid.shape)))
+    ones = torch.ones(grid.shape, device=backend.device)
+    dt = 0.01
+    u, v = ones * (-cells * grid.h / dt), ones * (-0.6 * cells * grid.h / dt)
+    out, ref = both_paths(backend, f, u, v, dt, grid.h, None, None, limit_from, None, 1)
+    np.testing.assert_allclose(out, ref, atol=1e-5)
+    if cells > 30:  # from node 5 on, the whole stencil lies beyond x = 1
+        np.testing.assert_array_equal(out[0, 5:], 0)
+        assert np.all(out[1, 5:] > 0)
 
 
 def test_fused_advection_wraps_around_the_domain():
@@ -194,8 +220,8 @@ def test_a_failing_or_wrong_kernel_falls_back_with_a_warning(monkeypatch):
     def broken(*args):
         raise RuntimeError("toolchain exploded")
 
-    def wrong(fields, vel_now, vel_mid, vel_end, s, walls, limit_from):  # e.g. a wrong ABI
-        return real(fields, vel_now, vel_mid, vel_end, -s, walls, limit_from)
+    def wrong(fields, vel_now, vel_mid, vel_end, s, bounds, limit_from, zero):  # e.g. a wrong ABI
+        return real(fields, vel_now, vel_mid, vel_end, -s, bounds, limit_from, zero)
 
     for fake, reason in [(broken, "toolchain exploded"), (wrong, "relative error")]:
         monkeypatch.setattr(module, "advect", fake)
@@ -218,3 +244,52 @@ def test_simulation_with_and_without_fused_kernel():
         sims.append(sim)
     a, b = (s.to_numpy(s.vorticity) for s in sims)
     assert np.abs(a - b).max() < 1e-4 * np.abs(a).max()
+
+
+@pytest.mark.parametrize("grid", GRIDS, ids=str)
+def test_fused_sampling_at_particles_matches_pytorch(grid):
+    backend = fused_backend(grid)
+    assert backend._fused_sample is not None
+    rng = np.random.default_rng(7)
+    fields = backend.asarray(rng.standard_normal((2, *grid.shape)))
+    nx, ny = grid.shape
+    # inside and up to 5 cells beyond every edge, and exactly on the nodes
+    px = backend.asarray(np.concatenate([rng.random(4000) * (nx + 10) - 5, np.arange(nx)]))
+    py = backend.asarray(np.concatenate([rng.random(4000) * (ny + 10) - 5, np.zeros(nx)]))
+    out = backend.sample(fields, px, py)
+    backend.use_fused_kernel = False
+    ref = backend.sample(fields, px, py)
+    np.testing.assert_allclose(backend.to_numpy(out), backend.to_numpy(ref), atol=1e-5)
+    np.testing.assert_allclose(
+        backend.to_numpy(out)[:, 4000:], backend.to_numpy(fields)[:, :, 0], atol=1e-6
+    )
+
+
+@pytest.mark.parametrize("m", [0, 1])
+def test_fused_sampling_of_no_or_one_particle(m):
+    grid = Grid(37, 53, "open", "wall")
+    backend = fused_backend(grid)
+    fields = backend.asarray(np.random.default_rng(8).standard_normal((2, *grid.shape)))
+    px = backend.asarray(np.full(m, 3.25))
+    py = backend.asarray(np.full(m, 7.5))
+    out = backend.sample(fields, px, py)
+    assert tuple(out.shape) == (2, m)
+    backend.use_fused_kernel = False
+    np.testing.assert_allclose(
+        backend.to_numpy(out), backend.to_numpy(backend.sample(fields, px, py)), atol=1e-6
+    )
+
+
+def test_a_sampling_kernel_that_returns_nans_falls_back(monkeypatch):
+    if default_device().type not in ("cuda", "mps"):
+        pytest.skip("no GPU")
+    name = {"cuda": "triton_advect", "mps": "metal_advect"}[default_device().type]
+    module = importlib.import_module(f"vicflow.backends.kernels.{name}")
+
+    def nans(fields, px, py, boundaries):
+        return torch.full((len(fields), *px.shape), float("nan"), device=fields.device)
+
+    monkeypatch.setattr(module, "sample", nans)
+    with pytest.warns(RuntimeWarning, match="nan"):
+        backend = TorchBackend(Grid.square(16), "fd2", np.float32, default_device())
+    assert not backend.use_fused_kernel and backend._fused_sample is None

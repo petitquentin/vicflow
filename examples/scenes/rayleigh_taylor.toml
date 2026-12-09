@@ -1,0 +1,49 @@
+# Heavy fluid over light in a channel, built from blocks rather than a recipe.
+#
+#     vicflow run examples/scenes/rayleigh_taylor.toml --n 512
+#     vicflow preview examples/scenes/rayleigh_taylor.toml
+title = "Rayleigh-Taylor"
+n = 1024
+seed = 1
+
+[grid]
+aspect = 2.0        # width over height: 1024 x 512
+y = "wall"          # x stays periodic
+
+[simulation]
+viscosity = "2e-3 h"        # in cell sizes: the same flow at every n, finer detail
+diffusivity = "1e-3 h"
+color_diffusivity = "1e-3 h"
+
+# +1 above the wavy line, -1 below: heavy on top (gravity points down)
+[density]
+kind = "interface"
+position = 0.25
+thickness = 0.003
+amplitude = 0.003
+
+[color]
+kind = "bands"
+palette = "dusk"
+wavy = 0.003
+
+[run]
+until = 3.0
+frames = 90
+
+[[images]]
+field = "color"
+
+[[images]]
+field = "density"
+palette = "sumi"
+
+# the raw density, to draw again later with `vicflow render` (another palette, range...)
+[raw]
+fields = ["density"]
+dtype = "float16"
+
+[preview]
+n = 384
+brush_color = "#f4e9d0"
+brush_density = 1.0     # the paint is heavy: it sinks

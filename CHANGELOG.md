@@ -7,6 +7,71 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+Scenes beyond the periodic box and a way to run them without writing Python:
+open boundaries, obstacles, particles and trails (one-way or two-way
+coupled), and scene files with the `vicflow` command, run directories and a
+live preview. Recipes now take an adaptive time step.
+
+### Added
+- Scene files and the `vicflow` command (experimental): a run described in
+  TOML (`vicflow.scenefile`, format in `docs/scene-files.md`), from a recipe,
+  from blocks (the functions of `vicflow.scenes`, PNG images, Python
+  functions) or both, with sources, particles and trails; `--n` changes the
+  resolution only, `--set key=value` any key. `vicflow run` writes a run
+  directory (`vicflow.runs`): the scene with every default filled in, copies
+  of its inputs, provenance (versions, git commit, device, command),
+  per-frame statistics, images, optional raw fields (float32 or float16) and
+  checkpoints at frame times. `vicflow resume` goes on from the last
+  checkpoint (bit for bit, also to a later time), `vicflow render` draws the
+  images again from the raw fields, `vicflow preview` runs a scene live in a
+  matplotlib window, stirred and painted with the mouse
+  (`vicflow.preview.Brush`, a source; `pip install "vicflow[preview]"`),
+  `vicflow check` and `vicflow list`. Examples in `examples/scenes/`.
+- Open boundaries: `Grid(..., x_boundary="open")` (`n + 1` nodes, like
+  walls). The domain is a window on an unbounded plane: the Poisson solve
+  is free-space (the lattice Green's function of the 5-point Laplacian,
+  by FFT on a zero-padded grid), exact for the discrete system, with any
+  combination of open, periodic and walled axes. A `freestream` may cross
+  open edges; there is no vorticity outside, density and color flow in
+  with their edge values, and what flows out leaves. `Grid.open`,
+  `Grid.bounded` and `Grid.boundaries`.
+- Obstacles: `Simulation(obstacle=chi)`, a solid fraction on the nodes, by
+  Brinkman penalization (one correction per step, no extra Poisson solve);
+  `sim.obstacle` can be replaced between steps; `sim.obstacle_impulse()`, the
+  momentum taken from the fluid, gives the mean drag and lift between two
+  times. `scenes.disk` makes a round obstacle with a smoothed edge.
+- `validation/cylinder_wake.py`: flow past a cylinder at Re = 140 (Strouhal
+  number and drag against the literature).
+- Particles (`vicflow.particles`, experimental): `Particles` (tracers, or
+  heavy particles with a response time `tau` and a `settling` speed, with
+  optional colors), carried by `Simulation(particles=...)`: Heun's method
+  with the velocity at both ends of a step, the drag integrated exactly.
+  They wrap, bounce off walls, leave through open edges and rest on
+  obstacles; `gravity` (their settling direction) no longer needs a density
+  field when there are particles. `Trails` draws
+  their paths into a fading image (vic2d's `-pa`, `-pb`, `-pf`, `-pd`,
+  `-pnx`/`-pny`), `uniform` and `inside` place them. Fused Metal and Triton
+  kernels sample the velocity at the particles. vic2d's other particle
+  options: a `speed` per particle (`-ps`), `Trails(blur=)` (`-pid`) and
+  `Trails(obstacle_shade=)` (`-mcm`), `colors_from` (`-cl`, `-ca`), and the
+  `Release` callback, a particle count on a schedule (`-pa`, `-pr`).
+  Particles with a `mass` act on the flow (two-way coupling, which vic2d
+  does not have): the fluid takes the opposite of their drag, spread with
+  the transpose of the interpolation (momentum kept exactly), summed in
+  fixed point on GPUs so that runs repeat. `examples/sediment.py`.
+- Save files: format 2, written only when a run has an obstacle, an open
+  axis or particles (format 1 otherwise, which older versions read).
+
+### Changed
+- Recipes take an adaptive time step, `courant=recipes.COURANT` (2 cells per
+  step), with their former fixed `dt` as the largest step. Results at 256
+  and 1024 cells barely change; finer grids take more, shorter steps (1.5 to
+  4.4 times as many at 2048), and no longer move fluid up to 20 cells per
+  step at 8192. Run them to a time: `sim.run_until(recipes.DURATIONS[name])`.
+  The examples now step with `Simulation.frames`.
+
 ## [0.3.0] - 2026-12-06
 
 Long runs and live effects: saving and resuming, blow-up detection, sources
@@ -155,7 +220,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/petitquentin/vicflow/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0

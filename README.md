@@ -15,8 +15,9 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > color, validated against vic2d, with a NumPy reference backend and a PyTorch
 > backend (CUDA, Apple Silicon, CPU) whose advection runs as a fused native
 > kernel on GPUs (Triton, Metal); runs can be saved and resumed, and sources
-> stir or feed the flow while it runs. Obstacles, open boundaries and scene
-> files come next.
+> stir or feed the flow while it runs, past obstacles and through open
+> boundaries. Particles and trails, and scene files run by the `vicflow`
+> command (with a live preview), are experimental.
 
 ## Installation
 
@@ -38,10 +39,16 @@ The flow is described by its vorticity ω. Each time step:
    RK4 and interpolates ω there with the 4th-order M4′ kernel,
 3. recovers the velocity by solving ∇²ψ = −ω with FFTs, u = ∂ψ/∂y, v = −∂ψ/∂x.
 
-Each axis is periodic or bounded by no-slip walls. Walls carry ψ = 0 (a sine
-transform, done as an FFT of the odd extension), and create vorticity: at
-every step the wall vorticity is set from the slip velocity next to it, then
-diffuses into the fluid.
+Each axis is periodic, bounded by no-slip walls, or open. Walls carry ψ = 0
+(a sine transform, done as an FFT of the odd extension), and create
+vorticity: at every step the wall vorticity is set from the slip velocity
+next to it, then diffuses into the fluid. Open axes are a window on an
+unbounded plane: ψ is the convolution of ω with the Green's function of the
+discrete Laplacian on an infinite lattice, done as an FFT of twice the size
+(Hockney and Eastwood's method), so nothing is imposed on the edges.
+Obstacles anywhere in the flow are penalized (Brinkman): the velocity is
+zeroed in the solid after each solve, and the vorticity that removes is
+added to the flow.
 
 This is vic2d's scheme; its low numerical diffusion is what makes
 Reynolds numbers in the millions possible.
@@ -145,6 +152,101 @@ for frame in sim.frames(0.05, until=5.0):  # frame k at t = 0.05 k
 print(sim.step_count, sim.last_dt)
 ```
 
+## Open boundaries and obstacles
+
+An open axis lets the fluid flow in and out: a `freestream` can cross it,
+and vortices that reach the edge leave the domain; there is no vorticity
+outside. Density and color flow in with the values on the edge, so color
+bands on the inflow side keep feeding in.
+`obstacle` is a solid fraction on the nodes (1 solid, 0 fluid, a smoothed
+edge in between); the velocity vanishes in it and its surface sheds
+vorticity. A von Kármán vortex street behind a cylinder:
+
+```python
+from vicflow import Grid, Simulation, scenes
+
+grid = Grid(1024, 512, "open", "open")  # 1025 x 513 nodes
+sim = Simulation(
+    grid,
+    np.zeros(grid.shape),
+    viscosity=0.05 / 140,  # Re = 140 for a cylinder 0.05 across in a unit stream
+    dt=0.001,
+    courant=0.5,
+    freestream=(1.0, 0.0),
+    obstacle=scenes.disk(grid, (0.2, 0.25), 0.025),
+    color=scenes.bands(grid, "ocean", count=12),
+)
+sim.run_until(7.0)
+p1 = sim.obstacle_impulse()  # momentum taken from the fluid since t = 0
+sim.run_until(8.0)
+p2 = sim.obstacle_impulse()
+drag, lift = p2[0] - p1[0], p2[1] - p1[1]  # mean force over t = 7..8, per unit density
+```
+
+[`validation/cylinder_wake.py`](https://github.com/petitquentin/vicflow/tree/main/validation/cylinder_wake.py)
+measures the shedding frequency and the drag at Re = 140: Strouhal number
+0.179 and drag coefficient 1.35 at 51 cells per diameter, 0.182 and 1.33 at
+102, against 0.181 and 1.33-1.35 in the literature. Any axis can be open, the other one periodic
+or walled (a channel). The fluid slips slightly along obstacles, by about
+`sqrt(viscosity * dt)`: keep that below a cell for accurate forces. Open
+boundaries need the default `poisson="fd2"`. Building the solver for a grid
+open on both axes takes about 1 GB of host memory at 2048² and 4 GB at
+4096², once (1.7 GB at 4096² with one open axis).
+
+## Particles
+
+`vicflow.particles` adds particles carried by the flow, and the trails they
+draw, after vic2d's. Tracers (`tau=0`) follow the fluid exactly; heavy
+particles relax towards its velocity over their response time `tau`, so
+they lag behind turns and are flung out of vortices; `settling` makes them
+fall along gravity (which may be set without a density field then). They
+bounce off walls, wrap around periodic edges, leave through open ones, and
+come to rest on obstacles. A `Trails` image fades a little at each `draw()`
+and takes each particle's color along the path it travelled since:
+
+```python
+from vicflow import palettes, recipes
+from vicflow.particles import Particles, Trails, uniform
+from vicflow.image import write_image
+
+scene = recipes.turbulence(1024, seed=1)
+grid = scene["grid"]
+start = uniform(grid, 200_000, seed=2)  # (n, 2) positions
+colors = palettes.get("ember")(start[:, 1] / 1.0).T  # by height: (n, 3)
+particles = Particles(start, tau=0.02, color=colors)
+sim = Simulation(**scene, particles=particles, backend="torch")
+trails = Trails(sim, fade=30)  # one pixel per node
+for k in sim.frames(0.01, until=4.0):
+    trails.draw()
+    if k % 10 == 0:
+        write_image(f"trails{k:04d}.png", trails.image, bits=16)
+```
+
+Particles with a `mass` act on the flow: the fluid takes the opposite of
+their drag. A cloud of settling particles then sinks like a dense blob,
+dragging the fluid along: [`examples/sediment.py`](https://github.com/petitquentin/vicflow/tree/main/examples/sediment.py)
+lets a layer of heavy particles break into plunging fingers. `mass` is a
+particle's excess mass over the fluid's density (an area), and needs
+`tau > 0`; a light loading of settling particles, of total mass `M` per unit
+area, weighs like a density `M * settling / tau` (with the default gravity
+and buoyancy, and `speed` 1). The drag is shared between the particles and
+the fluid around them exactly over a step, so heavy loadings stay stable. It
+costs about 9 ms per step for a million particles on an Apple M5 Max.
+
+One `Trails` draws a simulation's particles at a time; it starts from where
+they are when it is created (`reset()` starts again).
+`sim.particles.add(...)` and `sim.particles.remove(...)` change the set
+between steps. vic2d's other particle options have their counterparts:
+`Release(times, counts)` is a callback that adds and removes particles on a
+schedule (`-pa`, `-pr`); `colors_from(image, count)` picks colors from random
+pixels of an image (`-cl`, `-ca`); `speed` makes particles move faster or
+slower than the flow (`-ps`); `Trails(blur=)` blurs the trails a little at
+each draw (`-pid`) and `Trails(obstacle_shade=)` darkens them in obstacles
+(`-mcm`). A million particles add about 0.6 ms per step at 1024² on an
+Apple M5 Max (a fused kernel samples the velocity), and a draw takes a few
+milliseconds. The particles are saved with the simulation; the trails
+image is not (save it as an array if needed).
+
 ## Long runs: saving, resuming, blow-ups
 
 `sim.save(path)` writes the whole state to a file (NumPy's `.npz`, with a
@@ -240,11 +342,14 @@ from vicflow import Simulation, recipes
 
 scene = recipes.rayleigh_taylor(1024, palette="ink", seed=3)
 sim = Simulation(**scene, backend="torch")
-sim.run(round(recipes.DURATIONS["rayleigh_taylor"] / sim.dt))
+sim.run_until(recipes.DURATIONS["rayleigh_taylor"])
 ```
 
 The recipes are `stripes` (thin buoyant color stripes, after Mark J. Stock's
-run19 and run27 images), `rayleigh_taylor` and `turbulence`; the
+run19 and run27 images), `rayleigh_taylor` and `turbulence`. Their time step
+follows the flow (`courant=2`: the fastest fluid moves at most 2 cells per
+step), so they are as accurate at 4096 cells as at 256, and run to a time
+rather than a number of steps (`DURATIONS`, the time each was tested to); the
 [`examples/`](https://github.com/petitquentin/vicflow/tree/main/examples)
 scripts render them.
 
@@ -274,6 +379,51 @@ write_image("frame.png", rgb, bits=16)
 
 Pass a fixed `vmin` and `vmax` for an image sequence: by default they are the
 field's own minimum and maximum, which change from frame to frame.
+
+## Scene files and the `vicflow` command
+
+*Experimental: the format may still change between minor versions.*
+
+A whole run can be written as a TOML scene file, and run, resumed, rendered
+again or previewed live from the command line:
+
+```toml
+# stripes.toml
+n = 1024
+seed = 19
+
+[recipe]
+name = "stripes"
+palette = "dusk"
+
+[run]
+until = 6.0
+frames = 120
+
+[[images]]
+field = "color"
+bits = 16
+```
+
+```bash
+vicflow run stripes.toml --n 256       # a quick look at 256 cells
+vicflow run stripes.toml               # runs/stripes-<date>-<time>/
+vicflow resume runs/stripes-20261209-143012 --until 8
+vicflow render runs/stripes-20261209-143012 --field density --palette ocean
+vicflow preview stripes.toml           # live, stirred with the mouse
+```
+
+Without a recipe, the initial fields are built from blocks (`vortex`,
+`bands`, `interface`, `noise`, images, Python functions...), and sources and
+particles are written the same way. A run directory keeps the scene with
+every default filled in (seed included), copies of the files it reads, the
+versions and device it ran on, per-frame statistics, the images, optionally
+the raw fields (float32 or float16, for `vicflow render`), and checkpoints
+for `vicflow resume`. The format is in
+[`docs/scene-files.md`](https://github.com/petitquentin/vicflow/blob/main/docs/scene-files.md),
+and [`examples/scenes/`](https://github.com/petitquentin/vicflow/tree/main/examples/scenes)
+has a few scenes. The live preview needs matplotlib:
+`pip install "vicflow[preview]"`.
 
 ## GPU
 
@@ -319,7 +469,9 @@ large time steps and it can blow up next to walls.
 `Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
 files of earlier ones); `vicflow.scenes`,
-`vicflow.palettes`, `vicflow.recipes` and `vicflow.sources` are public but
+`vicflow.palettes`, `vicflow.recipes`, `vicflow.sources`,
+`vicflow.particles`, the scene file format and the `vicflow` command
+(`vicflow.scenefile`, `vicflow.runs`, `vicflow.preview`) are public but
 experimental. The other modules
 (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
 may change between versions.

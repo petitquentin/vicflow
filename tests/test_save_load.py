@@ -35,6 +35,40 @@ def periodic():
     return grid, np.sin(2 * np.pi * x) * np.sin(4 * np.pi * y), {"viscosity": 1e-3, "dt": 0.01}
 
 
+def obstacle_in_open_box():
+    """A flow past an obstacle, out of an open box: the state of format 2."""
+    grid = Grid(40, 24, "open", "open")
+    x, y = grid.coords()
+    chi = np.clip(0.5 - (np.hypot(x - 0.3, y - 0.3) - 0.08) / (2 * grid.h), 0, 1)
+    rho = np.tanh((y - 0.3) / 0.05)
+    kw = {"viscosity": 1e-3, "dt": 0.01, "freestream": (1.0, 0.0), "obstacle": chi}
+    return grid, np.zeros(grid.shape), {**kw, "density": rho, "color": np.stack([x, y])}
+
+
+def particles_in_a_channel():
+    """Tracers and heavy colored particles, some bouncing off the walls."""
+    from vicflow.particles import Particles, uniform
+
+    grid, w, kw = channel()
+    rng = np.random.default_rng(4)
+    parts = Particles(
+        uniform(grid, 200, seed=5),
+        tau=rng.random(200) * 0.1,
+        settling=0.05,
+        color=rng.random((200, 3)),
+    )
+    return grid, w, {**kw, "particles": parts}
+
+
+def massive_particles():
+    """Heavy settling particles that drag the fluid (the feedback is state)."""
+    from vicflow.particles import Particles, uniform
+
+    grid, w, kw = channel()
+    parts = Particles(uniform(grid, 300, seed=6), tau=0.05, settling=0.1, mass=1e-4, speed=1.5)
+    return grid, w, {**kw, "particles": parts}
+
+
 def state(sim):
     return {n: sim.to_numpy(getattr(sim, n)) for n in FIELDS if getattr(sim, n) is not None}
 
@@ -45,6 +79,27 @@ def assert_same_run(a, b):
     for name in sa:
         np.testing.assert_array_equal(sa[name], sb[name], err_msg=name)
     assert (a.time, a.step_count, a.last_dt) == (b.time, b.step_count, b.last_dt)
+    if a.obstacle is not None:
+        assert a.obstacle_impulse() == b.obstacle_impulse()
+    assert (a.particles is None) == (b.particles is None)
+    if a.particles is not None:
+        for name in (
+            "positions",
+            "velocity",
+            "tau",
+            "settling",
+            "speed",
+            "mass",
+            "color",
+            "marked",
+        ):
+            pa, pb = getattr(a.particles, name), getattr(b.particles, name)
+            assert (pa is None) == (pb is None), name
+            if pa is not None:
+                np.testing.assert_array_equal(a.to_numpy(pa), b.to_numpy(pb), err_msg=name)
+    assert (a._feedback is None) == (b._feedback is None)
+    if a._feedback is not None:
+        np.testing.assert_array_equal(a.to_numpy(a._feedback), b.to_numpy(b._feedback))
 
 
 def calm(sim):
@@ -66,6 +121,9 @@ SETUPS = {
     "channel, courant": (channel, {"dt": 0.2, "courant": 0.5}, None),
     # ... or growing at its limit after a slowdown (the last planned step)
     "channel, courant, slowed": (channel, {"dt": 0.2, "courant": 0.5}, calm),
+    "obstacle, open box, courant": (obstacle_in_open_box, {"dt": 0.05, "courant": 1.0}, None),
+    "particles, channel, courant": (particles_in_a_channel, {"dt": 0.2, "courant": 0.5}, None),
+    "massive particles": (massive_particles, {}, None),
 }
 
 
@@ -89,6 +147,23 @@ def test_resuming_continues_bit_for_bit(tmp_path, backend, setup):
     assert_same_run(resumed, saved)
     straight.run(15)
     resumed.run(15)
+    assert_same_run(resumed, straight)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_the_obstacle_impulse_resumes_bit_for_bit(tmp_path, backend):
+    """Saved between two folds of the impulse onto its float64 total: the
+    partial sum on the device is restored too."""
+    needs(backend)
+    grid, w, kw = obstacle_in_open_box()
+    straight, saved = (Simulation(grid, w, **kw, backend=backend) for _ in range(2))
+    for sim in (straight, saved):
+        sim.run(70)  # one fold at 64, 6 steps in the partial sum
+    saved.save(tmp_path / "run.npz")
+    resumed = Simulation.load(tmp_path / "run.npz")
+    assert_same_run(resumed, saved)
+    straight.run(70)
+    resumed.run(70)
     assert_same_run(resumed, straight)
 
 
@@ -174,7 +249,7 @@ def test_the_file_is_a_plain_npz_with_a_json_header(tmp_path):
         header = json.loads(npz["header"].item())
         np.testing.assert_array_equal(npz["density"], sim.density)
     assert header["format"] == "vicflow.Simulation"
-    assert header["format_version"] == FILE_VERSION
+    assert header["format_version"] == 1  # nothing format 1 lacks: older versions read it
     assert header["vicflow_version"] == vicflow.__version__
     assert header["state"]["step_count"] == 3
     saved_from = header["saved_from"]
@@ -185,6 +260,23 @@ def test_the_file_is_a_plain_npz_with_a_json_header(tmp_path):
         "fused_kernel": None,
     }
     assert saved_from["numpy"] == np.__version__
+
+
+@pytest.mark.parametrize("what", ["obstacle", "open"])
+def test_obstacles_and_open_boundaries_need_format_2(tmp_path, what):
+    """Format 1 readers would drop the obstacle silently, or fail on the grid."""
+    assert FILE_VERSION == 2
+    grid = Grid(16, 16, "open" if what == "open" else "periodic", "periodic")
+    extra = {"obstacle": np.zeros(grid.shape)} if what == "obstacle" else {}
+    sim = Simulation(grid, np.zeros(grid.shape), viscosity=1e-3, dt=0.01, **extra)
+    sim.save(tmp_path / "f.npz")
+    with np.load(tmp_path / "f.npz", allow_pickle=False) as npz:
+        assert json.loads(npz["header"].item())["format_version"] == 2
+        assert ("obstacle" in npz.files) == (what == "obstacle")
+    resumed = Simulation.load(tmp_path / "f.npz")
+    assert resumed.grid == grid
+    if what == "obstacle":
+        np.testing.assert_array_equal(resumed.obstacle, sim.obstacle)
 
 
 def test_save_writes_exactly_the_given_path(tmp_path):
@@ -590,3 +682,23 @@ def test_format_1_files_still_load():
         np.testing.assert_array_equal(loaded._u_prev, npz["u_prev"])
     loaded.run(3)  # and it runs on
     loaded.check_finite()
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda a: a.pop("particle_position"),
+        lambda a: a.update(particle_marked=a["particle_marked"] * np.nan),
+        lambda a: a.update(particle_tau=a["particle_tau"][:-1]),
+    ],
+    ids=["no positions", "NaN trail starts", "short tau"],
+)
+def test_malformed_particles_are_rejected(tmp_path, edit):
+    grid, w, kw = particles_in_a_channel()
+    Simulation(grid, w, **kw).save(tmp_path / "ok.npz")
+    with np.load(tmp_path / "ok.npz") as npz:
+        arrays = dict(npz)
+    edit(arrays)
+    np.savez(tmp_path / "bad.npz", **arrays)
+    with pytest.raises(ValueError, match="particle"):
+        Simulation.load(tmp_path / "bad.npz")
