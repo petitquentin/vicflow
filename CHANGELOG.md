@@ -7,6 +7,13 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+Scenes beyond the periodic box and a way to run them without writing Python:
+open boundaries, obstacles, particles and trails (one-way or two-way
+coupled), and scene files with the `vicflow` command, run directories and a
+live preview. Recipes now take an adaptive time step.
+
 ### Added
 - Scene files and the `vicflow` command (experimental): a run described in
   TOML (`vicflow.scenefile`, format in `docs/scene-files.md`), from a recipe,
@@ -213,7 +220,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/petitquentin/vicflow/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/petitquentin/vicflow/releases/tag/v0.1.0
