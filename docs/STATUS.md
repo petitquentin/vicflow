@@ -1,6 +1,6 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-07. Update this file at the end of every work session:
+*Last updated: 2026-12-09. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
@@ -101,7 +101,8 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
+**Step 6, scene files, CLI, run directories, preview**: branch `feat/scenes-cli` (section
+below), not merged yet. Before: 2026-12-07: recipes with a Courant-based step, step 4 (open boundaries,
 obstacles), step 5 (particles), vic2d's other particle options and two-way coupling merged
 into `dev` (sections below), not released. **Release 0.3.0: released 2026-12-06** (branch `release/0.3.0`, PR #3, tag `v0.3.0` on
 `main` at `0ad0524`, published to PyPI by `publish.yml` after the user approved the `pypi`
@@ -136,6 +137,71 @@ limited). Remaining:
    `v0.2.0`, published, `pip install` from PyPI checked.
 
 Afterwards (done 2026-12-07): recipes with a Courant-based step, then step 4 (sections below).
+
+## Scene files, CLI, run directories, live preview (step 6), branch `feat/scenes-cli` (2026-12-09)
+
+Scope chosen by the user: everything at once, preview included; scenes from a recipe, from
+blocks or from Python; raw fields float32 by default, float16 on request. Format reference:
+`docs/scene-files.md`; examples `examples/scenes/*.toml` (stripes, rayleigh_taylor from
+blocks, cylinder, particles, marbling), each run by `tests/test_runs.py`.
+- `vicflow.scenefile`: TOML (stdlib `tomllib`, no new dependency) → a checked spec with every
+  default filled in (`Scene.spec`). Unknown keys are errors with a suggestion; every mistake
+  is a one-line `SceneError` naming the table. `n` changes the resolution only; values in
+  cell sizes (`"2e-3 h"`); blocks = the functions of `vicflow.scenes` (arguments read from
+  their signatures), plus `constant`, `interface` (tanh), `layers` with values, `image`,
+  `luminance`, `python`; `factor`, `offset`, `op = "multiply"`, `color` (tints a scalar
+  block). Seeds: `scenes._child(seed, 4, field, block)` (recipes use key 3), so adding a
+  block does not change the others; a missing seed is drawn (< 1e9) and recorded. Sources,
+  particles (placement weights, palette / color / colors from the field or an image, a
+  `Release` schedule), trails. `--set a.b.0=value` (TOML value).
+- `vicflow.runs`: `Run.create` / `Run.resume` / `go`, `render_run`. The run directory holds
+  `scene.toml` (verbatim), `scene.json` (the resolved spec, itself a scene that resolves to
+  itself: tested), `inputs/` (copies of images and Python files; the spec points there, so
+  the run no longer needs the originals), `run.json` (versions, git commit and dirty flag
+  when run from a checkout, platform, device, GPU name, kernel, command, sessions, status
+  finished / diverged / interrupted / failed, image ranges), `stats.csv`, `images/<name>/`,
+  `raw/frame_*.npz`, `checkpoints/frame_NNNNN/` (state, trails image, `checkpoint.json` with
+  the image ranges), written in a temporary folder and renamed whole: an interrupted
+  checkpoint leaves the previous one (tested). Checkpoints at frame times; resume skips the
+  frame already written, truncates `stats.csv` to the checkpoint and refuses an earlier
+  `--until`. `vicflow run --until` keeps the file's frame interval.
+  Bit for bit after resume on NumPy and MPS (tested, also from an interrupted run), except
+  the trails on a GPU (atomic sums: last bits vary between any two runs, as documented in
+  `particles.py`). Images and raw fields are drawn and written in a thread (one job running,
+  one waiting): 2048×1024 RT on the RTX, 10 frames + raw: 3.87 → 1.97 s, identical outputs.
+  Auto range of vorticity / speed images: grows over the run (a first-frame rule saturated
+  the stripes, which start at rest); `render_run` uses the max over all raw frames.
+- `vicflow.preview`: matplotlib window (`preview` extra; matplotlib added to the dev group,
+  so `Palette.from_matplotlib`'s test no longer skips on the M5). `Brush` is a source
+  (`impulsive = True`): push = curl of a Gaussian velocity impulse along the drag, the moves
+  of a step merged into one stroke at the pointer's speed in sim time (one cap, overlap of
+  the samples normalized), dye = relax color (and optionally density) towards
+  the brush, spin = vorticity rate while held. Keys m, [, ], n, space, r, s, q; matplotlib's
+  own key handler is disconnected. Tested headless (Agg, synthetic events); **the real
+  window has not been tried by hand yet**.
+- `vicflow.cli` (`vicflow` script, `python -m vicflow`): run, resume, render, preview,
+  check, list. Exit codes 1 (scene error), 3 (blow-up), 130 (Ctrl-C).
+- Review (code-reviewer agent) found: resumed images used the interrupted session's ranges;
+  a checkpoint torn by Ctrl-C mismatched `run.json`; scene mistakes ending in tracebacks and
+  half-made run directories; Python inputs copied without their sibling modules; brush speed
+  depending on the mouse event rate; `--until` changing the frame interval; a GPU→CPU copy
+  of the color at every release step; preview trails ignoring the scene. All fixed, with
+  regression tests (the ranges one checked by mutation). Scene parameters are checked when
+  the file is read; `Run.create` removes what it made if the start fails.
+- Second review pass: the push brush still divided the moves by one step while held (now
+  by the time since the last push or the press); two scenes with a `helpers.py` each shared
+  one module in a process (now isolated in `sys.modules`). Fixed, with tests. Python inputs:
+  only the top-level `.py` files of the folder are copied (subpackages are not).
+- Tests: M5 1045 passed, RTX 1041 + 4 skips (matplotlib absent there; MPS-only test).
+- 2026-12-09: the user tried `vicflow preview` in a real window: works well. Asked for
+  more controls; added `p` pause, `.` one step, `+`/`-` speed levels (-4 slow motion: one
+  step per image, redraws further apart; +3: 8x the time stepped between images), `1 2 3`
+  brush modes, `c` paint colors (`[preview] brush_colors`, else `brush_color` then the
+  scene's palette), `b` previous image, `z` stop the flow, `h` help overlay
+  (`preview.KEYS`). M5 1048 passed, RTX 1042 + 6 skips (matplotlib absent).
+- Not done: replaying brush strokes at a higher resolution (record the preview's strokes as
+  a source), video output, EXR. On the RTX, `run.json` says vicflow 0.1.0: the version comes
+  from the package installed in `.venv-cu126`, not from the tree on `PYTHONPATH`.
 
 ## Particle options and two-way coupling, merged into `dev` in `43f3ed3` (2026-12-07)
 
@@ -433,6 +499,42 @@ Commits `6124193` (feature), `eb7e2ae` (review fixes; the review found no correc
   grid. vic2d writes 8-bit color with a factor 256 instead of 255 (outputs ~0.4 % too bright);
   vicflow uses 255.
 
+## Magma 19 at full size on macao-cri (2026-12-07)
+
+`img19` at its own size: 12288², walls, ν = κ = κ_color = 1e-8 (Re = 1e8), the initial fields of
+`<gallery>/stripes-recipe/stripes.py` (seed 19), gravity (0, 1), `time_order=2`, step capped at
+4/1024 (vic2d's `-cn 50` there) with a Courant limit (10, then 5: see below). Scripts and outputs in
+`<gallery>/stripes-recipe/12288/` (`magma19.py`, `magma19_resume.py`); full-size 16-bit frames
+(~715 MB each) and checkpoints (4.2 GB) stay on macao in `~/magma19/`.
+- **macao-cri**: Apple M5 Max, 40 GPU cores, 128 GB, macOS 27.2; free only in time slots given by
+  the user. Set up with uv (`~/.local/bin/uv`) and a copy of the tree in `~/vicflow-dev`
+  (`uv sync` is fine there: MPS, torch 2.15). 0.81 s/step at 12288² with density + RGB, ~32 GB.
+  Writing a 16-bit 12289² PNG with pypng takes 15-35 s on one core while the GPU waits.
+  Spotlight indexing the output directory seemed to halve the speed for a few minutes:
+  `touch <dir>/.metadata_never_index`.
+- `limiter="scalars"`: blew up at t ≈ 2.2 (max |u| 0.6 → 1.8 in 0.2 time units), frames to
+  t = 2 fine (`~/magma19-blowup-limiter-scalars/`).
+- `limiter="all"`: stable much longer, max |u| ≈ 0.4-0.6 to t = 3.5, then a jet along the
+  left wall (x ≈ 60-180 cells) reached 1.2 at t = 3.985 (stopped by the script's guard).
+  First guess: at ν = 1e-8 the wall boundary layer, √(ν t) ≈ 1e-4, is about one cell.
+- Resumed from the t = 3 checkpoint with ν = κ = 1e-7 (layer ~4 cells,
+  `~/magma19/resume-nu1e-7/`): the same left-wall jet, only delayed by ~0.1 (max |u| 0.69 at
+  t = 3.95, then 0.73 → 0.89 → 1.09 between t = 4.01 and 4.09, at x = 15-107 cells: the same
+  acceleration ~4 as the ν = 1e-8 runaway; stopped by hand at t = 4.09, end of the slot). So
+  viscosity at this level does not cure it.
+- **Done: resumed from the t = 3 checkpoint with `courant=5`, ν = 1e-8, `limiter="all"`, to
+  t = 6** (`~/magma19/resume-cn5/`, frames every 0.25, `magma19_12288_checkpoint_latest.npz`
+  at t = 6): 6272 steps in 107 min, 0.86 s/step. The left-wall jet stayed at 0.68 through
+  t = 4.1 (1.2 and rising with `courant=10`), so the runaway was a large-step instability at
+  the walls (~10 cells/step), like the 8192² order-1 blow-up that dt/2 cured. Later max |u|
+  0.7-1.0 in plumes, then a jet climbing the right wall from the bottom-right corner, 1.0 →
+  1.40 between t = 5 and 6, plateauing (images there look physical: wall layer shedding small
+  vortices). dt ends at 2.9e-4 (Courant-bound), vs vic2d's fixed 3.9e-3 with `-cn 50`.
+  Final images `<gallery>/stripes-recipe/12288/resume-cn5/` (t = 5.75 and 6.00 at full size,
+  previews of every frame). Not tried: whether `courant=5` with `limiter="scalars"` is enough.
+- Memory: an LM Studio `omlx-server` (56 GB) next to the run (75 GB footprint after `load`)
+  made macao swap, 17 s/step instead of 0.86, until it was unloaded.
+
 ## Benchmark against vic2d (for a possible paper)
 
 `benchmarks/vic2d-comparison/` (branch `bench/vic2d-4096`, merged into `dev` and deleted): Mark Stock's img19 recipe at
@@ -473,8 +575,8 @@ in 1.x, when those effects are wanted.
    conventions, a channel inflow profile.
 5. **Particles** (vic2d `particles.c`): done, merged into `dev` (`1ae785e`); see the section
    above.
-6. **Scene files (TOML) and CLI**, output directory with provenance (scene copy, version, seed),
-   rendering separate from simulation, real-time preview.
+6. **Scene files (TOML) and CLI**, output directory with provenance, rendering separate from
+   simulation, real-time preview: done on `feat/scenes-cli` (section above).
 7. **Performance** once advection is fused: at 4096² on the RTX, FFTs (~4 ms) and the roll-based
    diffusion (~4 ms) dominate; fuse the diffusion or make it spectral. With walls, the Poisson
    solve runs on the odd extension (twice the size per walled axis): a 4096² box takes 33 ms per

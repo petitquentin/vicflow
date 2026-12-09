@@ -1,0 +1,28 @@
+# Heavy particles in decaying turbulence, drawing their paths into a fading image.
+title = "Particle trails"
+n = 1024
+seed = 1
+
+[recipe]
+name = "turbulence"
+
+[particles]
+count = 200000
+tau = 0.02
+palette = "ember"   # colored by their starting height
+by = "y"
+
+[trails]
+fade = 30.0
+draws = 10          # draws per frame
+
+[run]
+until = 4.0
+frames = 40
+
+[[images]]
+field = "trails"
+bits = 16
+
+[[images]]
+field = "color"

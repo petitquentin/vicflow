@@ -1,0 +1,42 @@
+# A von Karman vortex street: color bands flowing past a cylinder in an open box.
+title = "Cylinder wake"
+n = 1024
+seed = 1
+
+[grid]
+aspect = 2.0
+x = "open"
+y = "open"
+
+[simulation]
+viscosity = 5e-5            # Re = U D / nu = 1000
+color_diffusivity = 1e-6
+dt = "0.5 h"
+courant = 1.0
+freestream = [1.0, 0.0]
+
+[obstacle]
+kind = "disk"
+center = [0.2, 0.25]
+radius = 0.025
+
+# a small push off the axis, so that the street starts at once
+[vorticity]
+kind = "vortex"
+center = [0.26, 0.27]
+radius = 0.02
+strength = 20.0
+core = 0.0
+
+[color]
+kind = "bands"
+palette = "ocean"
+count = 16
+
+[run]
+until = 6.0
+frames = 60
+
+[[images]]
+field = "color"
+bits = 16

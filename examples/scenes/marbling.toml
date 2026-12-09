@@ -1,0 +1,45 @@
+# Still bands of ink to stir by hand: `vicflow preview examples/scenes/marbling.toml`
+# (drag to push, m for paint and spin). Run as is, a slow stirring drifts them.
+title = "Marbling"
+n = 1024
+seed = 7
+
+[simulation]
+viscosity = "2e-4 h"
+color_diffusivity = "1e-4 h"
+limiter = "all"
+
+[[color]]
+kind = "bands"
+palette = "ink"
+count = 12
+axis = 0
+wavy = 0.004
+
+# a faint grain the flow stretches into filaments
+[[color]]
+kind = "noise"
+scale = 0.004
+factor = 0.06
+offset = 1.0
+op = "multiply"
+
+# a few slow eddies stir it over the first time unit
+[[sources]]
+kind = "rate"
+field = "vorticity"
+end = 1.0
+rate = { kind = "turbulence", wavenumber = 3.0, speed = 0.15 }
+
+[run]
+until = 4.0
+frames = 80
+
+[[images]]
+field = "color"
+bits = 16
+
+[preview]
+n = 512
+brush_radius = 0.02
+brush_color = "#8e3b24"

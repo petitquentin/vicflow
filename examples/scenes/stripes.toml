@@ -1,0 +1,24 @@
+# Thin color stripes overturned by their own buoyancy (Mark J. Stock's img19 recipe).
+#
+#     vicflow run examples/scenes/stripes.toml --n 256      # a quick look
+#     vicflow run examples/scenes/stripes.toml              # 1024 cells, to t = 6
+title = "Stripes"
+n = 1024
+seed = 19
+
+[recipe]
+name = "stripes"
+palette = "ember"
+
+[run]
+until = 6.0
+frames = 120
+
+[[images]]
+field = "color"
+bits = 16
+
+[[images]]
+name = "vorticity"
+field = "vorticity"
+downsample = 2      # a half-size view of the flow, next to the color

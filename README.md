@@ -379,6 +379,51 @@ write_image("frame.png", rgb, bits=16)
 Pass a fixed `vmin` and `vmax` for an image sequence: by default they are the
 field's own minimum and maximum, which change from frame to frame.
 
+## Scene files and the `vicflow` command
+
+*Experimental: the format may still change between minor versions.*
+
+A whole run can be written as a TOML scene file, and run, resumed, rendered
+again or previewed live from the command line:
+
+```toml
+# stripes.toml
+n = 1024
+seed = 19
+
+[recipe]
+name = "stripes"
+palette = "dusk"
+
+[run]
+until = 6.0
+frames = 120
+
+[[images]]
+field = "color"
+bits = 16
+```
+
+```bash
+vicflow run stripes.toml --n 256       # a quick look at 256 cells
+vicflow run stripes.toml               # runs/stripes-<date>-<time>/
+vicflow resume runs/stripes-20261209-143012 --until 8
+vicflow render runs/stripes-20261209-143012 --field density --palette ocean
+vicflow preview stripes.toml           # live, stirred with the mouse
+```
+
+Without a recipe, the initial fields are built from blocks (`vortex`,
+`bands`, `interface`, `noise`, images, Python functions...), and sources and
+particles are written the same way. A run directory keeps the scene with
+every default filled in (seed included), copies of the files it reads, the
+versions and device it ran on, per-frame statistics, the images, optionally
+the raw fields (float32 or float16, for `vicflow render`), and checkpoints
+for `vicflow resume`. The format is in
+[`docs/scene-files.md`](https://github.com/petitquentin/vicflow/blob/main/docs/scene-files.md),
+and [`examples/scenes/`](https://github.com/petitquentin/vicflow/tree/main/examples/scenes)
+has a few scenes. The live preview needs matplotlib:
+`pip install "vicflow[preview]"`.
+
 ## GPU
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
@@ -423,8 +468,10 @@ large time steps and it can blow up next to walls.
 `Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
 files of earlier ones); `vicflow.scenes`,
-`vicflow.palettes`, `vicflow.recipes`, `vicflow.sources` and
-`vicflow.particles` are public but experimental. The other modules
+`vicflow.palettes`, `vicflow.recipes`, `vicflow.sources`,
+`vicflow.particles`, the scene file format and the `vicflow` command
+(`vicflow.scenefile`, `vicflow.runs`, `vicflow.preview`) are public but
+experimental. The other modules
 (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) are internal and
 may change between versions.
 
