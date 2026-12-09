@@ -139,3 +139,21 @@ def test_preview_brush_and_keys(preview, tmp_path):
     preview._key(event(preview, key="r"))
     assert preview.sim.time == 0
     assert preview.sim.to_numpy(preview.sim.color).max() == 0  # restarted clean
+
+
+def test_a_push_counts_the_steps_since_the_last_one():
+    """Moves made over a tick of several steps: their speed is over the whole tick."""
+    sim = still(Grid.square(128))
+    brush = Brush(sim.grid, radius=0.05, max_speed=10.0)
+    sim.sources.append(brush)
+    brush.hold((0.4, 0.5), time=sim.time)
+    for _ in range(10):  # held still for ten steps
+        sim.step()
+    start = sim.time
+    brush.drag((0.4, 0.5), (0.405, 0.5))
+    brush.hold((0.405, 0.5))  # as the preview does on a move
+    pushes = []
+    real = brush._push
+    brush._push = lambda segments, elapsed: pushes.append(elapsed) or real(segments, elapsed)
+    sim.step()
+    assert pushes == [pytest.approx(start)]  # the time since the press, not one step

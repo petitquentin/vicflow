@@ -28,6 +28,7 @@ versions.
 
 from __future__ import annotations
 
+import copy
 import csv
 import datetime
 import json
@@ -285,7 +286,8 @@ def _relocate(scene: Scene, directory: Path) -> dict:
     """Copy the scene's input files into ``directory/inputs``; the spec pointing there.
 
     A Python file is copied with the other ``.py`` files of its folder (the
-    modules it may import), into a folder of its own.
+    modules it may import), into a folder of its own; not its subfolders
+    (packages), which the run then still imports from where they are.
     """
     mapping = {}
     used: set[str] = set()
@@ -579,7 +581,7 @@ class Run:
             "frame": frame,
             "time": self.sim.time,
             "steps": self.sim.step_count,
-            "ranges": self.ranges,
+            "ranges": copy.deepcopy(self.ranges),
         }
         try:
             tmp.mkdir()

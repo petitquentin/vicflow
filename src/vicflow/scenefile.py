@@ -461,6 +461,10 @@ def load_function(ref: str, base: Path) -> Callable:
             module = importlib.util.module_from_spec(spec)
             sys.path.insert(0, str(path.parent))  # its own imports
             bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__
+            # the modules next to it are its own: not those of the same name another
+            # scene (or the caller) imported before, nor left for the next one
+            neighbours = {m.stem for m in path.parent.glob("*.py")}
+            saved = {n: sys.modules.pop(n) for n in neighbours if n in sys.modules}
             try:
                 spec.loader.exec_module(module)
             except (ImportError, SyntaxError) as e:
@@ -468,6 +472,9 @@ def load_function(ref: str, base: Path) -> Callable:
             finally:
                 sys.path.remove(str(path.parent))
                 sys.dont_write_bytecode = bytecode
+                for n in neighbours:
+                    sys.modules.pop(n, None)
+                sys.modules.update(saved)
             _MODULES[key] = module
         module = _MODULES[key]
     else:

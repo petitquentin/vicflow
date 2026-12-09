@@ -146,8 +146,10 @@ class Brush:
         cover = np.zeros(self.grid.shape)  # paint coverage, 0 to 1
         pushes = [(a, b) for mode, a, b in self._drags if mode == "push"]
         if pushes:
+            # the moves were made since the last push (or the press), over however many steps
             elapsed = dt if self._since is None else max(sim.time - self._since, dt)
             w += self._push(pushes, elapsed)
+            self._since = sim.time
         for mode, a, b in self._drags:
             if mode == "dye":
                 for q in self._samples(a, b):
@@ -159,7 +161,6 @@ class Brush:
                 w += sign * self.spin * dt * g
             elif mode == "dye":
                 cover = np.maximum(cover, (1 - math.exp(-DYE_RATE * dt)) * g)
-            self._since = sim.time
         self._drags.clear()
         change = {}
         if w.any():

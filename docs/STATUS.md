@@ -188,7 +188,13 @@ blocks, cylinder, particles, marbling), each run by `tests/test_runs.py`.
   of the color at every release step; preview trails ignoring the scene. All fixed, with
   regression tests (the ranges one checked by mutation). Scene parameters are checked when
   the file is read; `Run.create` removes what it made if the start fails.
-- Tests: M5 1043 passed, RTX 1039 + 4 skips (matplotlib absent there; MPS-only test).
+- Second review pass: the push brush still divided the moves by one step while held (now
+  by the time since the last push or the press); two scenes with a `helpers.py` each shared
+  one module in a process (now isolated in `sys.modules`). Fixed, with tests. Python inputs:
+  only the top-level `.py` files of the folder are copied (subpackages are not).
+- Tests: M5 1045 passed, RTX 1041 + 4 skips (matplotlib absent there; MPS-only test).
+- **Before merging into `dev`**: the user tries `vicflow preview` in a real window (only
+  tested headless).
 - Not done: replaying brush strokes at a higher resolution (record the preview's strokes as
   a source), video output, EXR. On the RTX, `run.json` says vicflow 0.1.0: the version comes
   from the package installed in `.venv-cu126`, not from the tree on `PYTHONPATH`.

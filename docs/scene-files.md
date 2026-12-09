@@ -283,7 +283,8 @@ runs/stripes-20261209-143012/
     scene.json        the scene with every default filled in, seed included:
                       itself a scene file (`vicflow run scene.json` runs it again)
     inputs/           copies of the files the scene reads: images, and Python files
-                      with the other .py files of their folder (the modules they import)
+                      with the other .py files of their folder (the modules they import;
+                      not subfolders: packages are still imported from where they are)
     run.json          provenance: vicflow, Python, NumPy and torch versions, the
                       git commit when run from a source tree, platform, backend,
                       device, GPU, fused kernel, command line, start and end of

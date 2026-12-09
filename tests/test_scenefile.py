@@ -483,3 +483,24 @@ def test_build_errors_are_scene_errors(text, message):
         return
     with pytest.raises(SceneError, match=message):
         build()
+
+
+def test_modules_of_the_same_name_in_two_scenes(tmp_path):
+    for name, value in (("a", 1.0), ("b", 2.0)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "helpers.py").write_text(f"VALUE = {value}\n")
+        (tmp_path / name / "scene.py").write_text(
+            "import numpy as np\nfrom helpers import VALUE\n"
+            "def f(grid, seed):\n    return np.full(grid.shape, VALUE)\n"
+        )
+    values = [
+        Scene.from_dict(
+            {"n": 8, "run": {"until": 1}, "vorticity": {"kind": "python", "function": f}},
+            tmp_path,
+        ).initial()["vorticity"][0, 0]
+        for f in ("a/scene.py:f", "b/scene.py:f")
+    ]
+    assert values == [1.0, 2.0]
+    import sys
+
+    assert "helpers" not in sys.modules
