@@ -6,11 +6,10 @@ repo_name: petitquentin/vicflow
 edit_uri: edit/dev/docs/
 copyright: Copyright &copy; 2026 Quentin Petit &middot; GPL-3.0-or-later
 
-# docs/ also holds the project's working notes, which are not part of the site.
+# STATUS.md: the working notes moved to a private repository; drop this line once
+# docs/STATUS.md is deleted on dev.
 exclude_docs: |
   STATUS.md
-  *-audit*.md
-  release-plan-*.md
   _build/
   *.py
   __pycache__/

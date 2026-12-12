@@ -14,6 +14,9 @@ These pages are generated from the docstrings of the source code.
 | the [scene file format](../scene-files.md), the `vicflow` command and the run directory layout ([`vicflow.scenefile`, `vicflow.runs`](scenefile.md), `vicflow.preview`) | public, experimental |
 | everything else (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`, ...) | internal |
 
+The name of the `Simulation(particles=...)` parameter is stable, but the
+`Particles` object it takes is experimental.
+
 Experimental modules may change between minor versions, and with them the
 images they make. Internal modules may change at any time.
 

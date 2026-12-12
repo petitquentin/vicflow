@@ -3,7 +3,7 @@
 **A GPU-accelerated 2D vortex-in-cell fluid simulator for generative art.**
 
 vicflow simulates incompressible flows at Reynolds numbers in the millions,
-on NVIDIA and AMD GPUs, Apple Silicon or the CPU, and turns them into
+on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
 streets, particle trails. It is a modern successor of Mark J. Stock's
 [vic2d](https://github.com/markstock/vic2d): the same numerical scheme,
