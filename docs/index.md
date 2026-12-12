@@ -1,0 +1,76 @@
+# vicflow
+
+**A GPU-accelerated 2D vortex-in-cell fluid simulator for generative art.**
+
+vicflow simulates incompressible flows at Reynolds numbers in the millions,
+on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
+images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
+streets, particle trails. It is a modern successor of Mark J. Stock's
+[vic2d](https://github.com/markstock/vic2d): the same numerical scheme,
+validated against it, rewritten in Python with a NumPy reference backend and
+a PyTorch backend whose advection runs as a fused native kernel (Triton on
+NVIDIA, Metal on Apple Silicon).
+
+```bash
+pip install "vicflow[torch]"
+```
+
+```python
+from vicflow import Simulation, recipes
+from vicflow.image import write_image
+
+scene = recipes.stripes(1024, palette="dusk", seed=19)
+sim = Simulation(**scene, backend="torch")
+for frame in sim.frames(0.05, until=recipes.DURATIONS["stripes"]):
+    write_image(f"frame{frame:03d}.png", sim.color, bits=16)
+```
+
+Or, without writing Python, from a [scene file](scene-files.md):
+
+```bash
+vicflow run stripes.toml --n 256     # a quick look at 256 cells
+vicflow preview stripes.toml         # live, stirred with the mouse
+```
+
+## What it does
+
+<div class="grid cards" markdown>
+
+- **Periodic, walled or open domains.** Each axis is periodic, bounded by
+  no-slip walls, or open onto an unbounded plane; solid obstacles anywhere
+  in the flow. [Domains](guide/domains.md)
+- **Density and color.** A buoyant density field (Boussinesq) and any number
+  of passive color channels, carried in the same pass, read from and
+  written to 16-bit PNGs. [Density and color](guide/density-and-color.md)
+- **Particles and trails.** Tracers, heavy and settling particles, two-way
+  coupled if they have mass, and the fading trails they draw.
+  [Particles](guide/particles.md)
+- **Sources.** Vortices dropped mid-run, heat and dye poured in, noise that
+  keeps the flow stirred, colors fed back from an image.
+  [Sources](guide/sources.md)
+- **Long runs.** Adaptive time steps, animation frames evenly spaced in time,
+  bit-for-bit checkpoints, clear errors on blow-ups.
+  [Saving and resuming](guide/saving.md)
+- **Ready-made scenes.** Recipes with tested parameters, building blocks,
+  palettes interpolated in Oklab, TOML scene files and a `vicflow` command.
+  [Recipes](guide/recipes.md)
+
+</div>
+
+## Speed
+
+One time step at 1024² takes 0.32 ms on an NVIDIA RTX 5000 Ada and 2.2 ms on
+an Apple M5 (vic2d: about 140 ms on the same M5); 4096² takes 10 ms and 45 ms.
+See [Running on a GPU](guide/gpu.md).
+
+## Status
+
+vicflow is in early development (version 0.x). The solver, its fields and
+`vicflow.image` form the stable [public API](reference/index.md); scenes,
+palettes, recipes, sources, particles, scene files and the command line are
+public but experimental, and may still change between minor versions, and
+with them the images they make. See [Compatibility](compatibility.md) and
+the [changelog](changelog.md).
+
+vicflow is free software, under the GPL-3.0-or-later license, like vic2d.
+If you use it in your work, please [cite it](citing.md).

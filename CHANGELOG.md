@@ -9,6 +9,9 @@ change the API or the default results.
 
 ### Added
 - Python 3.14 is tested in CI and listed as supported.
+- A documentation site, https://petitquentin.github.io/vicflow/ (MkDocs with
+  Material, API reference generated from the docstrings), built in CI and
+  published to GitHub Pages from `main`.
 
 ## [0.4.0] - 2026-12-09
 
