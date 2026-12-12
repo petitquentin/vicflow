@@ -27,7 +27,7 @@ def still(backend="numpy", **kw):
         "viscosity": 0.0,
         "dt": 0.04,
         "density": np.zeros(grid.shape),
-        "diffusivity": 0.0,
+        "density_diffusivity": 0.0,
         "color": np.stack([x, y, 0 * x]),
         "color_diffusivity": 0.0,
         "backend": backend,
@@ -36,7 +36,7 @@ def still(backend="numpy", **kw):
 
 
 def tol(sim):
-    return 1e-12 if sim.backend.name == "numpy" else 1e-5
+    return 1e-12 if sim.backend == "numpy" else 1e-5
 
 
 # the ready-made sources
@@ -214,8 +214,8 @@ def test_sources_cost_no_extra_solve_and_keep_the_history(backend, monkeypatch):
     )
     sim.run(2)
     solves = []
-    velocity = sim.backend.velocity
-    monkeypatch.setattr(sim.backend, "velocity", lambda o: solves.append(1) or velocity(o))
+    velocity = sim._backend.velocity
+    monkeypatch.setattr(sim._backend, "velocity", lambda o: solves.append(1) or velocity(o))
     sim.run(5)
     assert len(solves) == 5
     assert sim._u_prev is not None  # time_order=2 extrapolates from the previous step
@@ -289,8 +289,8 @@ def test_custom_sources_and_their_errors():
 def test_sources_take_device_arrays_without_copies():
     torch = pytest.importorskip("torch")
     sim = still("torch")
-    t = torch.ones(sim.grid.shape, device=sim.backend.device, dtype=sim.backend.dtype)
-    assert sim.backend.like(t) is t
+    t = torch.ones(sim.grid.shape, device=sim._backend.device, dtype=sim._backend.dtype)
+    assert sim._backend.like(t) is t
     sim.sources = [lambda s, dt: {"density": t}]
     sim.step()
     np.testing.assert_allclose(array(sim, sim.density), 1.0)
@@ -450,7 +450,7 @@ def test_sources_with_walls_and_an_adaptive_step():
         dt=0.05,
         courant=1.0,
         density=np.zeros(grid.shape),
-        diffusivity=0.0,
+        density_diffusivity=0.0,
         sources=[sources.Rate("density", 2.0, start=0.1, end=0.3)],
     )
     sim.run_until(0.5)

@@ -197,8 +197,8 @@ def test_read_with_grid_resamples(tmp_path):
     c = read_color(tmp_path / "c.png", grid=grid)
     assert c.shape == (3, *grid.shape)
     np.testing.assert_allclose(c, resample(read_color(tmp_path / "c.png"), grid))
-    g = read_image(tmp_path / "c.png", -1, 1, grid=grid)
-    np.testing.assert_allclose(g, resample(read_image(tmp_path / "c.png", -1, 1), grid))
+    g = read_image(tmp_path / "c.png", vmin=-1, vmax=1, grid=grid)
+    np.testing.assert_allclose(g, resample(read_image(tmp_path / "c.png", vmin=-1, vmax=1), grid))
 
 
 @pytest.mark.parametrize("boundary", ["periodic", "wall"])

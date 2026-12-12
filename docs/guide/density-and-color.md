@@ -2,7 +2,7 @@
 
 ## Density and buoyancy
 
-A `density` field is carried by the flow, diffuses with `diffusivity`, and
+A `density` field is carried by the flow, diffuses with `density_diffusivity`, and
 drives the flow through buoyancy (Boussinesq):
 
 $$
@@ -11,7 +11,7 @@ $$
 
 with $b$ = `buoyancy` (default 1) and $\mathbf{g}$ = `gravity` (default
 `(0, -1)`, pointing down): positive density is heavy and sinks.
-`diffusivity` defaults to the viscosity (a Prandtl number of 1).
+`density_diffusivity` defaults to the viscosity (a Prandtl number of 1).
 
 The Rayleigh-Taylor instability, heavy fluid over light:
 
@@ -28,7 +28,7 @@ sim = Simulation(
     viscosity=1e-5,
     dt=0.002,
     density=density,
-    diffusivity=1e-5,
+    density_diffusivity=1e-5,
     buoyancy=1.0,
 )
 ```

@@ -60,8 +60,22 @@ add up.
 
 They may be NumPy arrays or arrays of the simulation's backend (torch
 tensors on its device). NumPy arrays are copied to the device at every step,
-which costs time on large GPU grids: keep a copy on the device, as the
-ready-made sources do.
+which costs time on large GPU grids: keep a copy on the device, made once
+with `sim.asarray(...)`, as the ready-made sources do:
+
+```python
+class Stir:
+    def __init__(self, spot):
+        self.spot = spot  # a NumPy array
+        self._spot = None
+
+    def __call__(self, sim, dt):
+        if self._spot is None:
+            self._spot = sim.asarray(self.spot)  # on the simulation's device, once
+        return {"vorticity": dt * np.exp(-sim.time) * self._spot}
+```
+
+For type checkers, sources follow the [`Source`][vicflow.Source] protocol.
 
 A change made at once rather than at a rate is a jump in time, which the
 velocity extrapolation of `time_order=2` must not cross: give such a source

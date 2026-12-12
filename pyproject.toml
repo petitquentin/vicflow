@@ -89,3 +89,14 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "NPY"]
+
+# The API frozen in 1.0 (CI: uvx pyright). The other modules are internal or experimental.
+[tool.pyright]
+include = [
+    "src/vicflow/__init__.py",
+    "src/vicflow/_types.py",
+    "src/vicflow/grid.py",
+    "src/vicflow/image.py",
+    "src/vicflow/solver.py",
+]
+typeCheckingMode = "standard"

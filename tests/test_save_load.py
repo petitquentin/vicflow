@@ -142,8 +142,8 @@ def test_resuming_continues_bit_for_bit(tmp_path, backend, setup):
             after(sim)
     saved.save(tmp_path / "run.npz")
     resumed = Simulation.load(tmp_path / "run.npz")
-    assert resumed.backend.name == backend
-    assert resumed.backend.dtype == straight.backend.dtype
+    assert resumed.backend == backend
+    assert resumed._backend.dtype == straight._backend.dtype
     assert_same_run(resumed, saved)
     straight.run(15)
     resumed.run(15)
@@ -186,7 +186,7 @@ def test_parameters_round_trip(tmp_path):
     params = {
         "viscosity": 2e-4,
         "dt": 0.015,
-        "diffusivity": 3e-5,
+        "density_diffusivity": 3e-5,
         "color_diffusivity": 4e-6,
         "buoyancy": 0.7,
         "gravity": (0.1, 1.0),
@@ -221,7 +221,7 @@ def test_loading_on_another_backend_or_dtype(tmp_path):
     sim.save(tmp_path / "t.npz")
     # another backend: its default dtype
     on_numpy = Simulation.load(tmp_path / "t.npz", backend="numpy")
-    assert on_numpy.backend.dtype == np.float64
+    assert on_numpy._backend.dtype == np.float64
     saved = state(sim)
     for name in ("vorticity", "density", "color"):
         # float32 values are exact in float64
@@ -232,9 +232,9 @@ def test_loading_on_another_backend_or_dtype(tmp_path):
     on_numpy.run(5)
     np.testing.assert_allclose(on_numpy.vorticity, state(sim)["vorticity"], atol=1e-4)
     # an explicit dtype wins
-    assert Simulation.load(tmp_path / "t.npz", backend="numpy", dtype=np.float32).backend.dtype == (
-        np.float32
-    )
+    assert Simulation.load(
+        tmp_path / "t.npz", backend="numpy", dtype=np.float32
+    )._backend.dtype == (np.float32)
 
 
 def test_the_file_is_a_plain_npz_with_a_json_header(tmp_path):
@@ -297,7 +297,7 @@ def test_an_interrupted_save_keeps_the_previous_file(tmp_path, monkeypatch):
     def fail(a):
         raise OSError("disk full")
 
-    monkeypatch.setattr(sim.backend, "to_numpy", fail)
+    monkeypatch.setattr(sim._backend, "to_numpy", fail)
     with pytest.raises(OSError, match="disk full"):
         sim.save(tmp_path / "run.npz")
     assert (tmp_path / "run.npz").read_bytes() == before
@@ -309,8 +309,7 @@ def test_a_blown_up_state_is_not_saved(tmp_path):
     sim = Simulation(grid, w, **kw)
     sim.save(tmp_path / "run.npz")
     before = (tmp_path / "run.npz").read_bytes()
-    w[3, 4] = np.nan
-    sim.vorticity = w
+    poisoned(sim, np.nan, index=(3, 4))
     with pytest.raises(SimulationDiverged):
         sim.save(tmp_path / "run.npz")
     assert (tmp_path / "run.npz").read_bytes() == before
@@ -383,7 +382,7 @@ def test_numpy_scalars_in_parameters_are_saved(tmp_path):
     grid, w, kw = periodic()
     sim = Simulation(grid, w, **kw)
     sim.dt = np.float32(0.01)
-    sim.time = np.float64(0.5)
+    sim._time = np.float64(0.5)  # as if after steps
     sim.save(tmp_path / "s.npz")
     loaded = Simulation.load(tmp_path / "s.npz")
     assert loaded.dt == float(np.float32(0.01)) and loaded.time == 0.5
@@ -501,20 +500,20 @@ def test_torch_resumes_on_the_saved_device_and_kernel(tmp_path):
     grid, w, kw = channel()
     sim = Simulation(grid, w, **kw, backend="torch", device="cpu")
     sim.save(tmp_path / "cpu.npz")
-    assert str(Simulation.load(tmp_path / "cpu.npz").backend.device) == "cpu"
+    assert Simulation.load(tmp_path / "cpu.npz").device == "cpu"
     sim = Simulation(grid, w, **kw, backend="torch", dtype=torch.float64, device="cpu")
     sim.save(tmp_path / "f64.npz")
     loaded = Simulation.load(tmp_path / "f64.npz")
-    assert (str(loaded.backend.device), loaded.backend.dtype) == ("cpu", torch.float64)
+    assert (str(loaded._backend.device), loaded._backend.dtype) == ("cpu", torch.float64)
 
     gpu = Simulation(grid, w, **kw, backend="torch")
-    if gpu.backend.fused_kernel_name is None:
+    if gpu._backend.fused_kernel_name is None:
         pytest.skip("no fused kernel on this machine")
-    gpu.backend.use_fused_kernel = False  # e.g. to compare with plain PyTorch
+    gpu._backend.use_fused_kernel = False  # e.g. to compare with plain PyTorch
     gpu.run(3)
     gpu.save(tmp_path / "plain.npz")
     resumed = Simulation.load(tmp_path / "plain.npz")
-    assert not resumed.backend.use_fused_kernel
+    assert not resumed._backend.use_fused_kernel
     gpu.run(10)
     resumed.run(10)
     assert_same_run(resumed, gpu)
@@ -538,10 +537,14 @@ def test_a_missing_device_resumes_elsewhere_with_a_warning(tmp_path):
 # blow-up detection
 
 
-def poisoned(sim, value):
-    w = sim.to_numpy(sim.vorticity)
-    w[5, 7] = value
-    sim.vorticity = w
+def poisoned(sim, value, field="vorticity", index=(5, 7)):
+    """A blow-up: the setters refuse NaNs and infinities, so through the internals."""
+    a = sim.to_numpy(getattr(sim, field))
+    a[index] = value
+    setattr(sim, f"_{field}", sim._backend.asarray(a))
+    if field == "vorticity":
+        sim._u_prev = sim._v_prev = sim._vmax_prev = sim._prev_span = None
+        sim._update_velocity()
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")  # NaN arithmetic, on purpose
@@ -593,9 +596,7 @@ def test_the_adaptive_step_catches_a_blow_up_at_once():
 def test_density_and_color_are_checked():
     grid, w, kw = channel()
     sim = Simulation(grid, w, **kw, check_finite_every=1)
-    rho = sim.density.copy()
-    rho[1, 1] = np.inf
-    sim.density = rho
+    poisoned(sim, np.inf, field="density", index=(1, 1))
     with pytest.raises(SimulationDiverged) as caught:
         sim.step()
     assert "density" in caught.value.fields
@@ -643,7 +644,7 @@ def format_1_simulation():
         viscosity=1e-3,
         dt=0.05,
         density=rho,
-        diffusivity=5e-4,
+        density_diffusivity=5e-4,
         color=np.stack([rho, x]),
         courant=0.5,
     )
@@ -659,7 +660,7 @@ def test_format_1_files_still_load():
     expected = {
         "viscosity": 1e-3,
         "dt": 0.05,
-        "diffusivity": 5e-4,
+        "density_diffusivity": 5e-4,
         "color_diffusivity": 1e-3,
         "buoyancy": 1.0,
         "gravity": (0.0, -1.0),
@@ -680,6 +681,75 @@ def test_format_1_files_still_load():
         for name in ("vorticity", "density", "color"):
             np.testing.assert_array_equal(getattr(loaded, name), npz[name], err_msg=name)
         np.testing.assert_array_equal(loaded._u_prev, npz["u_prev"])
+    loaded.run(3)  # and it runs on
+    loaded.check_finite()
+
+
+def test_format_2_files_still_load():
+    """tests/data/simulation-format-2.npz, written once by vicflow 0.4.0 from PyPI.
+
+    Never regenerate it: it stands for every format 2 file out there. Made with
+    0.4.0's API (``diffusivity`` was renamed ``density_diffusivity`` in 1.0)::
+
+        grid = Grid(16, 8, "open", "wall")
+        x, y = grid.coords()
+        rho = np.tanh((y - 0.25) / 0.05)
+        rng = np.random.default_rng(3)
+        pos = np.column_stack([rng.uniform(0.6, 0.95, 6), rng.uniform(0.05, 0.45, 6)])
+        parts = Particles(
+            pos,
+            tau=np.array([0, 0, 0.05, 0.05, 0.1, 0.1]),
+            settling=np.array([0, 0, 0.1, 0.1, 0.2, 0.2]),
+            mass=np.array([0, 0, 0, 0, 1e-3, 1e-3]),
+            color=rng.uniform(0, 1, (6, 3)),
+        )
+        sim = Simulation(
+            grid,
+            0.5 * np.sin(2 * np.pi * x) * np.sin(4 * np.pi * y),
+            viscosity=1e-3,
+            dt=0.02,
+            density=rho,
+            diffusivity=5e-4,
+            freestream=(0.5, 0.0),
+            obstacle=scenes.disk(grid, (0.3, 0.25), 0.08),
+            particles=parts,
+            courant=0.5,
+        )
+        sim.run(9)
+        sim.save("simulation-format-2.npz")
+    """
+    path = DATA / "simulation-format-2.npz"
+    loaded = Simulation.load(path)
+    assert loaded.grid == Grid(16, 8, "open", "wall")
+    expected = {
+        "viscosity": 1e-3,
+        "dt": 0.02,
+        "density_diffusivity": 5e-4,
+        "buoyancy": 1.0,
+        "gravity": (0.0, -1.0),
+        "freestream": (0.5, 0.0),
+        "poisson": "fd2",
+        "time_order": 2,
+        "vic2d_mean_flow": False,
+        "limiter": "scalars",
+        "courant": 0.5,
+        "check_finite_every": 100,
+    }
+    for name, value in expected.items():
+        assert getattr(loaded, name) == value, name
+    assert loaded.color is None
+    assert (loaded.time, loaded.step_count, loaded.last_dt) == (0.18, 9, 0.02)
+    assert loaded._vmax_prev == pytest.approx(0.8344780046628673, rel=1e-15)
+    assert loaded.obstacle_impulse() == pytest.approx(
+        (0.059967797129805184, 2.4150310601247607e-05), rel=1e-12
+    )
+    with np.load(path) as npz:
+        for name in ("vorticity", "density", "obstacle"):
+            np.testing.assert_array_equal(getattr(loaded, name), npz[name], err_msg=name)
+        np.testing.assert_array_equal(loaded._u_prev, npz["u_prev"])
+        np.testing.assert_array_equal(loaded._feedback, npz["particle_feedback"])
+        np.testing.assert_array_equal(loaded.particles.positions, npz["particle_position"])
+        assert len(loaded.particles) == 6
     loaded.run(3)  # and it runs on
     loaded.check_finite()
 

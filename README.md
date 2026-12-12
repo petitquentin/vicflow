@@ -106,7 +106,7 @@ sim = Simulation(
     viscosity=1e-5,
     dt=0.002,
     density=density,
-    diffusivity=1e-5,
+    density_diffusivity=1e-5,
     buoyancy=1.0,
 )
 ```
@@ -469,9 +469,11 @@ large time steps and it can blow up next to walls.
 
 ## Public API
 
-`Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
+`Grid`, `Simulation`, `SimulationDiverged`, the source protocol `Source`,
+the type aliases exported by `vicflow` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
-files of earlier ones); `vicflow.scenes`,
+files of earlier ones) are public and stable (the API 1.0 will freeze; the
+package ships type information); `vicflow.scenes`,
 `vicflow.palettes`, `vicflow.recipes`, `vicflow.sources`,
 `vicflow.particles`, the scene file format and the `vicflow` command
 (`vicflow.scenefile`, `vicflow.runs`, `vicflow.preview`) are public but
