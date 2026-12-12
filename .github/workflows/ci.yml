@@ -42,7 +42,8 @@ jobs:
           - { os: ubuntu-latest, python: "3.11" }
           - { os: ubuntu-latest, python: "3.12" }
           - { os: ubuntu-latest, python: "3.13" }
-          - { os: macos-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: macos-latest, python: "3.14" }
           # oldest supported versions, as declared in pyproject.toml
           - { os: ubuntu-latest, python: "3.11", variant: oldest, numpy: "2.0.2", torch: "2.14.*" }
           # torch is optional: the NumPy backend must work alone
