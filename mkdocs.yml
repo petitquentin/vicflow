@@ -1,0 +1,147 @@
+site_name: vicflow
+site_description: GPU-accelerated 2D vortex-in-cell fluid simulator for generative art
+site_url: https://petitquentin.github.io/vicflow/
+repo_url: https://github.com/petitquentin/vicflow
+repo_name: petitquentin/vicflow
+edit_uri: edit/dev/docs/
+copyright: Copyright &copy; 2026 Quentin Petit &middot; GPL-3.0-or-later
+
+# docs/ also holds the project's working notes, which are not part of the site.
+exclude_docs: |
+  STATUS.md
+  *-audit*.md
+  release-plan-*.md
+  _build/
+  *.py
+  __pycache__/
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - content.action.edit
+    - navigation.footer
+    - navigation.indexes
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: deep orange
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: deep orange
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  icon:
+    repo: fontawesome/brands/github
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/petitquentin/vicflow
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/vicflow/
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_javascript:
+  - javascripts/katex.js
+  - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js
+  - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js
+extra_css:
+  - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            extensions:
+              - docs/griffe_sphinx_roles.py
+            docstring_style: null
+            show_source: true
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            show_signature_annotations: true
+            separate_signature: true
+            signature_crossrefs: true
+            members_order: source
+            merge_init_into_class: true
+            filters: ["!^_"]
+            heading_level: 2
+
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - First simulation: getting-started/quickstart.md
+  - User guide:
+      - The method: guide/method.md
+      - Domains, walls and obstacles: guide/domains.md
+      - Density, buoyancy and color: guide/density-and-color.md
+      - Time stepping and animations: guide/time-stepping.md
+      - Particles and trails: guide/particles.md
+      - Sources: guide/sources.md
+      - Saving, resuming, blow-ups: guide/saving.md
+      - Scenes, palettes and recipes: guide/recipes.md
+      - Running on a GPU: guide/gpu.md
+      - Replaying a vic2d run: guide/vic2d.md
+  - Scene files and the CLI: scene-files.md
+  - API reference:
+      - reference/index.md
+      - Grid and Simulation: reference/core.md
+      - vicflow.image: reference/image.md
+      - vicflow.scenes: reference/scenes.md
+      - vicflow.palettes: reference/palettes.md
+      - vicflow.recipes: reference/recipes.md
+      - vicflow.sources: reference/sources.md
+      - vicflow.particles: reference/particles.md
+      - Scene files and runs: reference/scenefile.md
+  - Development: development.md
+  - Changelog: changelog.md
+  - Citing and credits: citing.md

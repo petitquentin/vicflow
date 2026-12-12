@@ -5,10 +5,13 @@
 [![Downloads per month](https://static.pepy.tech/badge/vicflow/month)](https://pepy.tech/projects/vicflow)
 [![Total downloads](https://static.pepy.tech/badge/vicflow)](https://pepy.tech/projects/vicflow)
 [![CI](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml?query=branch%3Amain)
+[![Docs](https://img.shields.io/badge/docs-petitquentin.github.io%2Fvicflow-blue)](https://petitquentin.github.io/vicflow/)
 [![License](https://img.shields.io/pypi/l/vicflow)](https://github.com/petitquentin/vicflow/blob/main/LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
 
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
+
+**Documentation: https://petitquentin.github.io/vicflow/** (user guide, scene files, API reference).
 
 > **Status: early development.** What exists today is the solver on
 > periodic domains and between no-slip walls, with density, buoyancy and
@@ -488,7 +491,13 @@ uv run ruff format .    # format
 uv run python benchmarks/step_time.py   # ms per step for every available backend
 ```
 
-Work happens on `dev`; `main` only receives stable, tagged versions.
+```bash
+uv run --group docs mkdocs serve           # the documentation site, live on http://127.0.0.1:8000
+uv run --group docs mkdocs build --strict  # as in CI
+```
+
+Work happens on `dev`; `main` only receives stable, tagged versions. The
+documentation site is published to GitHub Pages from `main`.
 
 [`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)
 holds the vic2d runs used as an oracle and the scripts that regenerate them.

@@ -57,6 +57,7 @@ vicflow = "vicflow.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/petitquentin/vicflow"
+Documentation = "https://petitquentin.github.io/vicflow/"
 Source = "https://github.com/petitquentin/vicflow"
 Issues = "https://github.com/petitquentin/vicflow/issues"
 Changelog = "https://github.com/petitquentin/vicflow/blob/main/CHANGELOG.md"
@@ -71,6 +72,12 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "torch>=2.15.0",
+]
+docs = [
+    "mkdocs>=1.6.1",
+    "mkdocs-material>=9.8.2",
+    "mkdocstrings[python]>=1.0.8",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
