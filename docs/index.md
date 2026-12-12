@@ -69,7 +69,8 @@ vicflow is in early development (version 0.x). The solver, its fields and
 `vicflow.image` form the stable [public API](reference/index.md); scenes,
 palettes, recipes, sources, particles, scene files and the command line are
 public but experimental, and may still change between minor versions, and
-with them the images they make. See the [changelog](changelog.md).
+with them the images they make. See [Compatibility](compatibility.md) and
+the [changelog](changelog.md).
 
 vicflow is free software, under the GPL-3.0-or-later license, like vic2d.
 If you use it in your work, please [cite it](citing.md).

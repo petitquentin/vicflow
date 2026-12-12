@@ -1,6 +1,6 @@
 # Installation
 
-vicflow needs Python 3.11 or later. It is on [PyPI](https://pypi.org/project/vicflow/):
+vicflow needs Python 3.11 or later (tested up to 3.14). It is on [PyPI](https://pypi.org/project/vicflow/):
 
 ```bash
 pip install vicflow            # NumPy backend (CPU)

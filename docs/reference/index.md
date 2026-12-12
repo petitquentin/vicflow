@@ -18,7 +18,8 @@ The name of the `Simulation(particles=...)` parameter is stable, but the
 `Particles` object it takes is experimental.
 
 Experimental modules may change between minor versions, and with them the
-images they make. Internal modules may change at any time.
+images they make. Internal modules may change at any time. See
+[Compatibility](../compatibility.md) for what 1.0 will promise.
 
 ## Conventions
 
