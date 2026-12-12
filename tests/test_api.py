@@ -279,7 +279,7 @@ def test_velocity_arrays_cannot_be_changed_in_place_on_numpy(backend):
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-@pytest.mark.parametrize("case", ["periodic", "walls", "open, obstacle"])
+@pytest.mark.parametrize("case", ["periodic", "walls", "open, obstacle", "vorticity only"])
 def test_arrays_read_from_a_simulation_are_snapshots(backend, case):
     """An array read from the simulation is not changed by the steps that follow."""
     needs(backend)
@@ -289,12 +289,15 @@ def test_arrays_read_from_a_simulation_are_snapshots(backend, case):
         "periodic": ("periodic",) * 2,
         "walls": ("wall",) * 2,
         "open, obstacle": ("open", "wall"),
+        "vorticity only": ("periodic",) * 2,  # w goes straight into the diffusion
     }
     grid = Grid(16, 8, *boundaries[case])
     x, y = grid.coords()
     kw = {"density": np.tanh((y - 0.25) / 0.05), "color": np.stack([x, y, x * y])}
     if case == "open, obstacle":
         kw.update(obstacle=scenes.disk(grid, (0.3, 0.25), 0.08), freestream=(0.5, 0.0))
+    if case == "vorticity only":
+        kw = {}
     sim = Simulation(
         grid,
         np.sin(2 * np.pi * x) * np.cos(np.pi * y),
@@ -304,7 +307,11 @@ def test_arrays_read_from_a_simulation_are_snapshots(backend, case):
         **kw,
     )
     sim.run(2)
-    names = ("vorticity", "density", "color", "u", "v")
+    names = (
+        ("vorticity", "u", "v")
+        if case == "vorticity only"
+        else ("vorticity", "density", "color", "u", "v")
+    )
     held = {n: getattr(sim, n) for n in names}
     copies = {n: sim.to_numpy(a) for n, a in held.items()}
     sim.run(3)

@@ -509,9 +509,7 @@ class Run:
 
         def value(field):
             if field not in values:
-                v = self._value(field)
-                # the NumPy backend's own arrays change as the run goes on
-                values[field] = v.copy() if self.sim.backend == "numpy" else v
+                values[field] = self._value(field)  # a NumPy copy (to_numpy)
             return values[field]
 
         images = []

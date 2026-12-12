@@ -524,3 +524,19 @@ def test_the_old_name_of_density_diffusivity_is_still_read():
     assert "diffusivity" not in old
     with pytest.raises(SceneError, match="old name"):
         scene(base + "diffusivity = 1e-4\ndensity_diffusivity = 1e-4\n")
+
+
+def test_gravity_without_density_or_particles():
+    """A 0.4 scene could give gravity's default value without a density: still read."""
+    base = """
+        vicflow = 1
+        n = 32
+        [recipe]
+        name = "turbulence"
+        [simulation]
+        """
+    s = scene(base + "gravity = [0, -1]\n")
+    assert "gravity" not in s.spec["simulation"]
+    assert s.simulation(n=32, backend="numpy").gravity == (0.0, -1.0)
+    with pytest.raises(SceneError, match="gravity needs a density"):
+        scene(base + "gravity = [0, 1]\n")

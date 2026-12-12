@@ -651,6 +651,13 @@ def resolve(data: Mapping, base: Path, where: str = "scene") -> tuple[dict, list
             raise SceneError(f"[[sources]][{i}] changes the {s['field']}: the scene has none")
     if "particles" in t:
         spec["particles"] = _particles(t.get("particles"), r, spec)
+    if "gravity" in sim and not _has(spec, "density") and "particles" not in spec:
+        if tuple(float(g) for g in sim["gravity"]) == (0.0, -1.0):
+            # its default value: vicflow 0.4 accepted it without a density, and it
+            # has no effect there
+            del sim["gravity"]
+        else:
+            raise SceneError("[simulation].gravity needs a density field or [particles]")
     if "trails" in t:
         if "particles" not in spec:
             raise SceneError("[trails] needs [particles]")

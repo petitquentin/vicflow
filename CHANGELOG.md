@@ -32,7 +32,8 @@ now so that they need not change later. See "Migrating to 1.0" below.
   `"particle_position"`, `"particle_velocity"`, `"particle_feedback"`.
 - `buoyancy=` and `gravity=` without a density field (or, for `gravity`,
   particles) are refused whatever their value; they default to None, which
-  means 1 and `(0, -1)` as before.
+  means 1 and `(0, -1)` as before. Scene files that give gravity's default
+  value without a density still load (it is dropped).
 - `Grid` sizes must be integers (`Grid(256.0, 256)` used to make a broken
   grid).
 - Fields with NaNs, infinities or complex values, and negative viscosities
