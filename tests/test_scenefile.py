@@ -71,7 +71,7 @@ def test_recipe_scene_matches_the_recipe():
     for key in ("vorticity", "density", "color"):
         np.testing.assert_array_equal(built[key], expected[key])
     assert built["viscosity"] == 1e-6  # overridden
-    assert built["diffusivity"] == expected["diffusivity"]  # the recipe's
+    assert built["density_diffusivity"] == expected["density_diffusivity"]  # the recipe's
     # a recipe sets the time to run to
     assert s.spec["run"]["until"] == recipes.DURATIONS["stripes"]
 
@@ -82,7 +82,7 @@ def test_blocks_build_the_fields():
     grid = built["grid"]
     assert grid == Grid(64, 32, "periodic", "wall")
     assert built["viscosity"] == pytest.approx(2e-3 * grid.h)
-    assert built["diffusivity"] == pytest.approx(1e-3 * grid.h)
+    assert built["density_diffusivity"] == pytest.approx(1e-3 * grid.h)
     assert built["color_diffusivity"] == 1e-5
     # the interface: tanh of the distance to a wavy line seeded from the scene's seed
     line = scenes.interface(
@@ -454,7 +454,7 @@ def test_simulation_runs(backend):
     sim = scene(RT).simulation(backend=backend)
     sim.run_until(0.2)
     assert np.isfinite(sim.kinetic_energy())
-    assert sim.backend.name == backend
+    assert sim.backend == backend
 
 
 @pytest.mark.parametrize(
@@ -507,3 +507,36 @@ def test_modules_of_the_same_name_in_two_scenes(tmp_path):
     import sys
 
     assert "helpers" not in sys.modules
+
+
+def test_the_old_name_of_density_diffusivity_is_still_read():
+    """``diffusivity``, the name of density_diffusivity before vicflow 1.0."""
+    base = """
+        vicflow = 1
+        n = 32
+        [recipe]
+        name = "rayleigh_taylor"
+        [simulation]
+        """
+    old = scene(base + 'diffusivity = "2e-3 h"\n').initial()
+    new = scene(base + 'density_diffusivity = "2e-3 h"\n').initial()
+    assert old["density_diffusivity"] == new["density_diffusivity"] == 2e-3 * old["grid"].h
+    assert "diffusivity" not in old
+    with pytest.raises(SceneError, match="old name"):
+        scene(base + "diffusivity = 1e-4\ndensity_diffusivity = 1e-4\n")
+
+
+def test_gravity_without_density_or_particles():
+    """A 0.4 scene could give gravity's default value without a density: still read."""
+    base = """
+        vicflow = 1
+        n = 32
+        [recipe]
+        name = "turbulence"
+        [simulation]
+        """
+    s = scene(base + "gravity = [0, -1]\n")
+    assert "gravity" not in s.spec["simulation"]
+    assert s.simulation(n=32, backend="numpy").gravity == (0.0, -1.0)
+    with pytest.raises(SceneError, match="gravity needs a density"):
+        scene(base + "gravity = [0, 1]\n")

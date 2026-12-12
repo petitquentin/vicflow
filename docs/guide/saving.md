@@ -32,6 +32,18 @@ A save is written under a temporary name, flushed to disk and then renamed,
 so a crash mid-save leaves the previous file whole. The format is versioned:
 files of a version of vicflow load in all later ones.
 
+The file is a NumPy `.npz` archive: one array per field, and a `header`
+entry holding a JSON object (the format and its version, the grid, every
+parameter, the state of the time stepping, where it ran). A file is written
+in the oldest format that holds it, so that older versions read it when they
+can. A later version that needs more in the file writes a new format
+version; within a format version, the `grid` and `parameters` sections are
+read strictly (an unknown or missing key is an error), while `state` and
+`saved_from` may gain keys that older versions ignore. Parameter names in the
+file are those of the version that defined the format: the
+`density_diffusivity` of a simulation is stored as `diffusivity`, its name
+before 1.0.
+
 [Sources](sources.md) are code and are not saved: pass them again with
 `Simulation.load(path, sources=[...])`.
 

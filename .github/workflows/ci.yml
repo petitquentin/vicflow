@@ -66,6 +66,21 @@ jobs:
         run: uv pip install . "pytest>=9.2" ${{ matrix.numpy && format('numpy=={0}', matrix.numpy) || '' }}
       - run: python -m pytest -ra
 
+  # The API frozen in 1.0 type-checks (pyproject.toml lists the files and the mode).
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 (no major tag)
+        with:
+          python-version: "3.13"
+          activate-environment: true
+      - run: uv pip install --index "$TORCH_CPU_INDEX" torch
+      - run: uv pip install .
+      - run: uvx pyright@1.1.414 --pythonpath "$(which python)"
+
   # The lockfile must match pyproject.toml, and the package must build and pass PyPI's checks.
   build:
     runs-on: ubuntu-latest
@@ -94,7 +109,7 @@ jobs:
   # Single status for branch protection, so the rule does not depend on the matrix.
   ci-ok:
     if: always()
-    needs: [lint, test, build, docs]
+    needs: [lint, test, typecheck, build, docs]
     runs-on: ubuntu-latest
     steps:
       # An allowlist: besides failure/cancelled/skipped, a job that no runner picked up

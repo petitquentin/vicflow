@@ -98,7 +98,7 @@ def rti(grid, limiter, steps=40, **kwargs):
         viscosity=1e-5,
         dt=0.01,
         density=rho,
-        diffusivity=0.0,
+        density_diffusivity=0.0,
         buoyancy=5.0,
         limiter=limiter,
         **kwargs,

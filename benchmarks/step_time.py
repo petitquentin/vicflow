@@ -108,21 +108,18 @@ def make_simulation(
         backend=backend,
         device=device,
         limiter=limiter,
+        fused_kernel=fused,
         **kwargs,
     )
-    if backend == "torch" and not fused:
-        sim.backend.use_fused_kernel = False
     return sim
 
 
 def describe(config: str) -> str:
     """Column label: config plus the advection path actually used."""
     sim = make_simulation(config, 16, 1)
-    if sim.backend.name == "numpy":
+    if sim.backend == "numpy":
         return "numpy f64"
-    b = sim.backend
-    path = b.fused_kernel_name if b.use_fused_kernel else "pytorch"
-    return f"{b.device.type} {path}"
+    return f"{sim.device.split(':')[0]} {sim.fused_kernel or 'pytorch'}"
 
 
 def time_step(config: str, n: int, seconds: float, time_order: int, **options) -> float:

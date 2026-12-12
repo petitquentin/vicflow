@@ -607,8 +607,8 @@ class Trails:
         self.channels = int(channels)
         self.fade = float(fade)
         bg = np.broadcast_to(np.asarray(background, dtype=float), (self.channels,))
-        self._background = sim.backend.asarray(np.array(bg)[:, None, None])
-        self.image = sim.backend.asarray(
+        self._background = sim._backend.asarray(np.array(bg)[:, None, None])
+        self.image = sim._backend.asarray(
             np.broadcast_to(bg[:, None, None], (self.channels, *self.shape))
         )
         self.reset()
@@ -683,7 +683,7 @@ class Trails:
 
                 bx, by = g.bounded
                 target = Grid(self.shape[0] - bx, self.shape[1] - by, *g.boundaries)
-                pixels = self.sim.backend.asarray(resample(_numpy(chi), target))
+                pixels = self.sim._backend.asarray(resample(_numpy(chi), target))
             m = self.obstacle_shade
             self._obstacle = (chi, m, (1 + m * (1 - pixels)) / (1 + m))
         return self._obstacle[2]
@@ -710,7 +710,7 @@ class Trails:
 
     def _draw_paths(self, parts, strength, speed_power) -> None:
         sim = self.sim
-        b = sim.backend
+        b = sim._backend
         n = len(parts)
         xp = _xp(parts.positions)
         x1, y1 = self._pixels(parts.positions)

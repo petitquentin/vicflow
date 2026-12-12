@@ -236,9 +236,9 @@ def test_simulation_with_and_without_fused_kernel():
     sims = []
     for fused in (False, True):
         sim = Simulation(grid, w, viscosity=1e-4, dt=0.01, time_order=2, backend="torch")
-        require_kernel(sim.backend)
-        sim.backend.use_fused_kernel = fused
-        calls = count_kernel_calls(sim.backend)
+        require_kernel(sim._backend)
+        sim._backend.use_fused_kernel = fused
+        calls = count_kernel_calls(sim._backend)
         sim.run(20)
         assert len(calls) == (20 if fused else 0)
         sims.append(sim)

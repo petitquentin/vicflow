@@ -159,7 +159,7 @@ def test_gpu_float32_matches_numpy_with_open_boundaries_and_obstacles(grid):
 def test_gpu_float32_matches_numpy(time_order):
     ref = run(128, 20, time_order=time_order)
     sim = run(128, 20, time_order=time_order, backend="torch")
-    assert sim.backend.device.type == ACCELERATOR
+    assert sim._backend.device.type == ACCELERATOR
     w = sim.to_numpy(sim.vorticity)
     assert w.dtype == np.float32
     assert np.abs(w - ref.vorticity).max() < 1e-4 * np.abs(ref.vorticity).max()
@@ -229,7 +229,7 @@ def density_run(grid, steps, **kwargs):
         viscosity=1e-3,
         dt=0.005,
         density=rho,
-        diffusivity=5e-4,
+        density_diffusivity=5e-4,
         buoyancy=20.0,
         gravity=(0.6, -0.8),
         **kwargs,

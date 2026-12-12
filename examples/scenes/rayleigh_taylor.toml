@@ -12,7 +12,7 @@ y = "wall"          # x stays periodic
 
 [simulation]
 viscosity = "2e-3 h"        # in cell sizes: the same flow at every n, finer detail
-diffusivity = "1e-3 h"
+density_diffusivity = "1e-3 h"
 color_diffusivity = "1e-3 h"
 
 # +1 above the wavy line, -1 below: heavy on top (gravity points down)
