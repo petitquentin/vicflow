@@ -7,6 +7,9 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Added
+- Python 3.14 is tested in CI and listed as supported.
+
 ## [0.4.0] - 2026-12-09
 
 Scenes beyond the periodic box and a way to run them without writing Python:

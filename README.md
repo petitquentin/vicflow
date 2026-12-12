@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/pypi/l/vicflow)](https://github.com/petitquentin/vicflow/blob/main/LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
 
-GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
+GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
 > **Status: early development.** What exists today is the solver on
 > periodic domains and between no-slip walls, with density, buoyancy and
