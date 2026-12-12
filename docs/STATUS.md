@@ -1,6 +1,6 @@
 # vicflow: status and next steps
 
-*Last updated: 2026-12-09. Update this file at the end of every work session:
+*Last updated: 2026-12-12. Update this file at the end of every work session:
 what was done (with commit hashes), what is in progress, what comes next.*
 
 ## Where things are
@@ -101,7 +101,30 @@ checked in a clean venv on the M5.
 
 ## In progress
 
-Nothing. **Release 0.4.0: released 2026-12-09** (branch `release/0.4.0`, PR #4, tag `v0.4.0`
+**Documentation site (2026-12-12), branch `feat/docs`** (`d9989fd`, pushed, not merged).
+English MkDocs site (Material + mkdocstrings), to be published at
+https://petitquentin.github.io/vicflow/:
+- `mkdocs.yml`; pages in `docs/` (getting started, user guide split from the README and
+  completed from the docstrings, `scene-files.md` as is, development, changelog included from
+  `CHANGELOG.md`, citing). The working notes (`STATUS.md`, audits, release plan) are excluded
+  by `exclude_docs`. Every Python snippet of the pages was run at small size.
+- API reference read statically from `src/` (griffe, no import, so no torch in CI);
+  `docs/griffe_sphinx_roles.py` turns the docstrings' Sphinx roles into autorefs links (to
+  documented objects) or inline code, and `text::` into `text:`. Math with KaTeX (CDN).
+- `docs` dependency group (mkdocs, mkdocs-material, mkdocstrings[python], ruff for signature
+  formatting). ci.yml job `docs` (`uv run --frozen --only-group docs mkdocs build --strict`),
+  in `ci-ok`. docs.yml deploys to Pages on push to `main` (and manual runs); GitHub Pages
+  enabled with source "GitHub Actions" (2026-12-12), environment `github-pages` restricted to
+  `main` by GitHub. So the site goes live with the next merge of `dev` into `main`.
+- Note: Material for MkDocs reaches end of life on 2027-05-05 (warning at build, silenced in
+  CI with `NO_MKDOCS_2_WARNING=1`); Zensical, by the same team, reads `mkdocs.yml`: migrate
+  before then.
+- Ruff 0.17 formats the Python blocks of Markdown files: run `ruff format .` after editing
+  the pages.
+- Checked: strict build with no warning, ruff, `uv lock --check`, M5 1048 tests; CI run
+  49019405550 (workflow_dispatch on `feat/docs`): job `docs` green.
+
+Before: nothing. **Release 0.4.0: released 2026-12-09** (branch `release/0.4.0`, PR #4, tag `v0.4.0`
 on `main` at `162d6b7`, published to PyPI by `publish.yml` after the user approved the `pypi`
 environment). Recipes with a Courant-based step, step 4 (open boundaries, obstacles), step 5
 (particles), vic2d's other particle options and two-way coupling, step 6 (scene files, CLI, run
