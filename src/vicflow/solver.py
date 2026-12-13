@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+import sys
 import uuid
 import warnings
 import zipfile
@@ -292,6 +293,15 @@ def _numpy(a) -> np.ndarray:
     return np.asarray(a)
 
 
+def _caller_level() -> int:
+    """The ``stacklevel`` of the first caller outside vicflow, for the caller of this."""
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame, level = sys._getframe(1), 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
 def _check_real(name: str, a) -> None:
     """Raise a TypeError unless ``a`` holds real numbers (complex would be truncated)."""
     if hasattr(a, "is_complex"):  # a torch tensor
@@ -433,8 +443,9 @@ class Simulation:
     vic2d uses the same formula with gravity ``(0, 1)`` by default, so its
     positive ``-t`` scalar rises (a temperature): pass ``gravity=(0, 1)`` to
     reproduce a vic2d run. ``density_diffusivity`` defaults to the viscosity (Prandtl
-    number 1), where vic2d's ``-td`` defaults to 1e-3. Like vic2d's, the wall
-    diffusion stencil does not conserve the density exactly.
+    number 1), where vic2d's ``-td`` defaults to 1e-3. At walls the density
+    and the color diffuse with a mirror image beyond the wall: no flux, and
+    no value out of range (vic2d's one-sided stencil has neither property).
 
     A ``color`` field (optional), of shape ``(channels, nx, ny)``, is a stack
     of passive scalars: carried by the flow and diffused with
@@ -450,10 +461,7 @@ class Simulation:
     and the color (sharp interfaces stay within their initial range, without
     grid-scale ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
     too, at the price of extra numerical dissipation. ``"scalars"`` is the
-    default; vic2d has no limiter (``"none"``). With walls and a nonzero diffusivity, vic2d's
-    wall diffusion stencil is not monotone either and can still push the
-    density slightly out of its range on the walls (by 2 % over 3000 steps
-    of a 512 x 256 Rayleigh-Taylor run, against a factor 9 without limiter).
+    default; vic2d has no limiter (``"none"``).
 
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
@@ -1208,7 +1216,7 @@ class Simulation:
                 "NaNs. Pass courant=3 to shorten the steps as the flow speeds up (dt then "
                 "becomes the largest step).",
                 RuntimeWarning,
-                stacklevel=4,
+                stacklevel=_caller_level(),
             )
 
     def run(

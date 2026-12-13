@@ -109,8 +109,17 @@ def test_long_fixed_steps_warn_once():
         return Simulation(grid, np.zeros(grid.shape), **(args | kwargs))
 
     s = sim()
-    with pytest.warns(RuntimeWarning, match=r"6\.4 cells per step.*courant=3"):
+    with pytest.warns(RuntimeWarning, match=r"6\.4 cells per step.*courant=3") as record:
         s.run(4)
+    assert record[0].filename == __file__  # the user's line, not vicflow's
+    for go in (
+        lambda s: s.step(),
+        lambda s: s.run_until(0.04),
+        lambda s: list(s.frames(0.04, 0.04)),
+    ):
+        with pytest.warns(RuntimeWarning) as record:
+            go(sim(check_finite_every=1))
+        assert record[0].filename == __file__
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         s.run(4)  # once per simulation
