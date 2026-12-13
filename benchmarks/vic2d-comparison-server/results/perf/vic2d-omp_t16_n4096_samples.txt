@@ -1,3 +1,4 @@
+# perf record -F 499 -g, whole run; sample duration :  16122.800 ms; columns: share of cycles, samples, dso, symbol
     39.44%         42268  libgomp.so.1.0.0       [.] gomp_barrier_wait_end                     -      -            
     13.05%         12987  libgomp.so.1.0.0       [.] gomp_team_barrier_wait_end                -      -            
     10.16%          9794  vic2d                  [.] interpolate_vel_using_M4p_2d              -      -            

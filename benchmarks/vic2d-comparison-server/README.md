@@ -84,7 +84,8 @@ Three vic2d builds (`build_vic2d.sh`):
 
 ### E. Each program at its best setting, long runs
 
-Mean seconds per step (median of the runs; in brackets, the fastest and slowest single steps):
+Mean seconds per step (median of the runs; in brackets, the fastest and slowest single steps,
+steps 3 on):
 
 | | 1024² (100 steps) | 2048² (100) | 4096² (60) | 8192² (30) |
 |---|---|---|---|---|
@@ -92,7 +93,7 @@ Mean seconds per step (median of the runs; in brackets, the fastest and slowest 
 | vic2d omp, 24 threads | | | 2.384 [1.70-3.27] | **8.92** [5.52-10.30] |
 | vic2d serialmud, 48 threads | **0.107** [0.08-0.25] | **0.509** [0.29-0.79] | 2.799 [1.55-3.32] | |
 | **vicflow, 48 threads** | **0.077** [0.06-0.11] | **0.418** [0.40-0.45] | **1.688** [1.62-1.98] | **7.18** [7.10-7.40] |
-| vic2d best / vicflow | 1.4 | 1.2 | 1.2 | 1.24 |
+| vic2d best / vicflow | 1.4 | 1.2 | 1.2 | 1.2 |
 | Peak memory: vic2d / vicflow | 0.08 / 1.07 GiB | 0.32 / 2.11 GiB | 1.28 / 6.31 GiB | 5.11 / 23.4 GiB |
 
 The three runs of each setting agree within 4 % (one vic2d serialmud run at 1024²: 24 %
@@ -109,7 +110,7 @@ Median seconds per step at 1024², 8 threads, by range of steps:
 | vic2d (omp) | 0.232 | 0.199 | 0.185 | 0.185 | | | |
 | vicflow | 0.178 | 0.186 | 0.196 | 0.205 | 0.212 | 0.214 | 0.201 |
 
-No trend beyond ±20 %. With the fixed `-cn 50` step at 1024² (dt ≈ 0.05), this flow is not
+No trend beyond 25 %. With the fixed `-cn 50` step at 1024² (dt ≈ 0.05), this flow is not
 resolved in time: max |u| passes 1 around step 40 and the Courant number reaches hundreds of
 cells. vic2d crashed (segmentation fault) at step 134, at a Courant number of 1400; vicflow
 ran on. Only the cost is meaningful past step 40. The same holds, later, for the long runs at
@@ -143,8 +144,9 @@ Median of 5 runs (C; 30, 20, 20, 10 steps), seconds per step:
 | vic2d serialmud, 48 threads | 0.095 | 0.430 | 2.642 | 21.80 |
 | vicflow, 48 threads | 0.078 | 0.426 | 1.642 | 7.32 |
 
-Repetitions agree within 3 % (the runs are deterministic: the same steps are cheap or
-expensive in every repetition), but the values depend on which steps the window covers:
+Repetitions mostly agree within 3 % (outliers: one vic2d serialmud run at 1024², +41 %; one
+vicflow run at 2048², +18 %): vic2d's cheap and expensive steps fall at the same steps in
+every repetition. But the values depend on which steps the window covers:
 compare the 4096² row with stage E. Thread sweeps of vic2d omp (D, one run each, 12 steps at
 4096² and 6 at 8192²; the 16-thread values are from C, over 20 and 10 steps):
 
@@ -171,7 +173,7 @@ sample counts in `*_samples.txt`):
 - **serialmud, 48 threads**: of the run's 21.9 s, MUDPACK took about 18 s on one core
   (9031 samples at 499 Hz), the interpolation about 42 core-seconds spread over 48 cores
   (about 1 s). The serial solve is most of vic2d's step. (In cycles the shares are 30 % and
-  47 %: a core running alone runs at a higher clock.)
+  47 %, probably because a core running alone runs at a higher clock.)
 
 ### Same physics
 
@@ -241,6 +243,7 @@ first = sorted({min(cpus(open(f"/sys/devices/system/cpu/cpu{c}/topology/thread_s
 print(",".join(map(str, first)))' > $BENCH/cores_node0.txt
 setsid nohup bash -c "./stage_ab.sh > $BENCH/stage_ab.log 2>&1; ./stage_c.sh > $BENCH/stage_c.log 2>&1;
   ./stage_d.sh > $BENCH/stage_d.log 2>&1; ./stage_e.sh > $BENCH/stage_e.log 2>&1" &
+# when $BENCH/stage_e.log says "all done" (a few hours later):
 uv run --with matplotlib python make_figure.py $BENCH/results.jsonl comparison.png
 ```
 

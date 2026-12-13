@@ -88,9 +88,10 @@ ax.set_xlim(0, 61)
 ax.set_ylim(0, None)
 style(ax, "Each step of one run, 4096² (16, 48, 48 threads)", "step", log=False)
 
-# (c) mean cost per step vs size, stage E (median of runs; bar: range of runs)
+# (c) mean cost per step vs size, stage E (median of runs; bar: range of runs); vic2d omp at
+# its best thread count of stage E: 16, except 24 at 8192²
 ax = axes[2]
-for prog, t in BEST.items():
+for prog, t0 in BEST.items():
     _, color, marker = SERIES[prog]
     ns, med, lo, hi = [], [], [], []
     for n in (1024, 2048, 4096, 8192):
@@ -99,7 +100,7 @@ for prog, t in BEST.items():
             for r in rows
             if r["label"].startswith("E_")
             and r["prog"] == prog
-            and r["threads"] == t
+            and r["threads"] == (24 if prog == "vic2d-omp" and n == 8192 else t0)
             and r["n"] == n
         ]
         if not v:
@@ -111,6 +112,7 @@ for prog, t in BEST.items():
         hi.append(max(v) - m)
     ax.errorbar(ns, med, yerr=[lo, hi], color=color, marker=marker, markersize=6, linewidth=2)
     dy = {"vic2d-serialmud": 0, "vic2d-omp": 5, "vicflow": -6}[prog]
+    t = "16-24" if prog == "vic2d-omp" else t0
     end_label(ax, ns[-1], med[-1], f"{SHORT[prog]}, {t} thr.", dy)
 ax.set_xscale("log", base=2)
 ax.set_xticks([1024, 2048, 4096, 8192])
