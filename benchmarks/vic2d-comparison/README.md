@@ -26,8 +26,9 @@ Recorded 2026-12-02 on the RTX machine.
 > **On the CPU, vic2d is about 3× faster than vicflow, not 20 to 36× slower.** vicflow on
 > the GPU (52 ms per step at 4096²) is about 50× faster than the best vic2d, not 5 000 to
 > 9 000×. The field comparison below is unaffected (both programs give the same results at
-> every thread count). A server benchmark with thread sweeps and pinned threads will
-> replace this page.
+> every thread count). The server benchmark in
+> [`../vic2d-comparison-server/`](../vic2d-comparison-server/) (thread sweeps, pinned
+> threads, 5 runs, 1024² to 8192²) replaces the CPU part of this page.
 
 ## Case
 
