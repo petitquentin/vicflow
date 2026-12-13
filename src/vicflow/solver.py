@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+import sys
 import uuid
 import warnings
 import zipfile
@@ -38,6 +39,10 @@ SHORT_STEP = 0.25
 MAX_EXTRAPOLATION = 4.0
 # run_until ends without stepping when less than this fraction of a step remains
 LEFTOVER = 1e-9
+# With a fixed dt (no courant), a flow moving more than this many cells per step
+# draws a warning: such steps can make a run gain energy and blow up, NaN-free
+# (a Rayleigh-Taylor run did from about 4; vic2d does the same).
+LONG_STEP_CELLS = 4.0
 # the momentum an obstacle removes is summed on the device, and added to a
 # float64 total on the host every this many steps (one read back each time)
 IMPULSE_FOLD = 64
@@ -288,6 +293,15 @@ def _numpy(a) -> np.ndarray:
     return np.asarray(a)
 
 
+def _caller_level() -> int:
+    """The ``stacklevel`` of the first caller outside vicflow, for the caller of this."""
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame, level = sys._getframe(1), 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
 def _check_real(name: str, a) -> None:
     """Raise a TypeError unless ``a`` holds real numbers (complex would be truncated)."""
     if hasattr(a, "is_complex"):  # a torch tensor
@@ -429,8 +443,9 @@ class Simulation:
     vic2d uses the same formula with gravity ``(0, 1)`` by default, so its
     positive ``-t`` scalar rises (a temperature): pass ``gravity=(0, 1)`` to
     reproduce a vic2d run. ``density_diffusivity`` defaults to the viscosity (Prandtl
-    number 1), where vic2d's ``-td`` defaults to 1e-3. Like vic2d's, the wall
-    diffusion stencil does not conserve the density exactly.
+    number 1), where vic2d's ``-td`` defaults to 1e-3. At walls the density
+    and the color diffuse with a mirror image beyond the wall: no flux, and
+    no value out of range (vic2d's one-sided stencil has neither property).
 
     A ``color`` field (optional), of shape ``(channels, nx, ny)``, is a stack
     of passive scalars: carried by the flow and diffused with
@@ -446,10 +461,7 @@ class Simulation:
     and the color (sharp interfaces stay within their initial range, without
     grid-scale ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
     too, at the price of extra numerical dissipation. ``"scalars"`` is the
-    default; vic2d has no limiter (``"none"``). With walls and a nonzero diffusivity, vic2d's
-    wall diffusion stencil is not monotone either and can still push the
-    density slightly out of its range on the walls (by 2 % over 3000 steps
-    of a 512 x 256 Rayleigh-Taylor run, against a factor 9 without limiter).
+    default; vic2d has no limiter (``"none"``).
 
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
@@ -468,8 +480,12 @@ class Simulation:
     extrapolated linearly in time to the end of the step from its rate of
     change over the previous step, so an accelerating flow is caught one step
     early, and the step grows by at most a factor 1.4 from one step to the
-    next. The advection is stable at any step; ``courant`` bounds
-    its error, and order 1 needs a smaller value than order 2 next to walls.
+    next. The advection of a given velocity is stable at any step, but the
+    flow as a whole is not: when the fluid moves more than about 4 cells per
+    step, a run can gain energy and blow up while its fields stay finite
+    (vic2d's too). ``courant=3`` or less avoids it, for flows that speed up
+    such as Rayleigh-Taylor; order 1 needs a smaller value than order 2 next
+    to walls.
     vic2d's ``-constcn`` uses the same units (cells per step) with a
     different rule (a running average of the speed over a few steps), so
     its time steps are not reproduced exactly. ``last_dt`` is the step the
@@ -508,7 +524,9 @@ class Simulation:
     it off), the fields are checked for NaNs and infinities, which raises
     :class:`SimulationDiverged` instead of carrying on with a broken flow.
     Each check reads one value back from the device. With ``courant``, the
-    maximum speed read at every step catches a blow-up at once.
+    maximum speed read at every step catches a blow-up at once. With a fixed
+    ``dt``, the checks also warn (once) when the fastest fluid moves more
+    than 4 cells per step, the start of the instability above.
 
     ``save(path)`` writes the whole state to a file and
     ``Simulation.load(path)`` resumes from it: on the same backend, device
@@ -657,6 +675,7 @@ class Simulation:
         self._prev_span: float | None = None
         # the last step the adaptive rule chose, for its growth limit
         self._planned_dt: float | None = None
+        self._warned_long_steps = False
         # the last step at which every field was checked finite
         self._last_finite_step: int | None = None
         self._update_velocity()
@@ -1182,6 +1201,23 @@ class Simulation:
         every = self.check_finite_every
         if every and self._step_count % every == 0:
             self.check_finite()
+            if self.courant is None and not self._warned_long_steps:
+                self._check_step_length(dt)
+
+    def _check_step_length(self, dt: float) -> None:
+        """Warn once if a fixed step lets the flow move more than LONG_STEP_CELLS cells."""
+        cells = self.max_speed() * dt / self._grid.h
+        if cells > LONG_STEP_CELLS:
+            self._warned_long_steps = True
+            warnings.warn(
+                f"at t = {self._time:g} the fastest fluid moves {cells:.1f} cells per step "
+                f"(dt = {dt:g}): with a fixed dt, steps of more than about "
+                f"{LONG_STEP_CELLS:g} cells can make a run gain energy and blow up, without "
+                "NaNs. Pass courant=3 to shorten the steps as the flow speeds up (dt then "
+                "becomes the largest step).",
+                RuntimeWarning,
+                stacklevel=_caller_level(),
+            )
 
     def run(
         self, steps: int, *, callback: Callable[[Simulation], object] | None = None, every: int = 1

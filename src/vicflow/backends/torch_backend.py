@@ -182,9 +182,12 @@ def second_difference(
     g = f.movedim(axis, 0)
     d = torch.empty_like(g)
     d[1:-1] = g[2:] + g[:-2] - 2 * g[1:-1]
-    if kind == "wall":
+    if kind == "wall" and zero_outside:
         d[0] = -g[2] + 6 * g[1] - 5 * g[0]
         d[-1] = -g[-3] + 6 * g[-2] - 5 * g[-1]
+    elif kind == "wall":
+        d[0] = 2 * (g[1] - g[0])
+        d[-1] = 2 * (g[-2] - g[-1])
     else:
         c = 2 if zero_outside else 1
         d[0] = g[1] - c * g[0]

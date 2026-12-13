@@ -118,10 +118,34 @@ half a quantization level is 4.6e-5; color: 7.6e-6) and its 8-bit density image
 
 The vorticity fields correlate at 0.999997. The differences with vic2d sit on a
 few sharp stripe interfaces (the largest at y = 2453, where the color differs
-most too); elsewhere they are at the level of the image quantization. The
-cause (vic2d's reading of the input images, operation order in float32 at a
-density jump) has not been investigated; earlier reference cases matched vic2d
-to the 16-bit precision of its images. CPU and GPU agree to float32 rounding.
+most too); elsewhere they are at the level of the image quantization. CPU and
+GPU agree to float32 rounding.
+
+**Cause: vic2d's float32 positions** (investigated 2026-12-13, `float32_gap.py`).
+vic2d computes the departure points of the advection in domain units (0 to 1)
+in float32, then `(n - 1) * x` in float32: near index i the interpolation offset
+is only known to about i · 2⁻²⁴ cells, 2.4e-4 cells at 4096². vicflow works with
+integer node indices plus small offsets, so its float32 run stays within 9e-5 of
+float64. At a sharp density jump, a position error moves the interpolated density
+by up to the jump times that error; the baroclinic term turns a density error δ
+into a vorticity error of order (dt / h) δ = 50 δ per step here (dt / h is fixed by
+`-cn 50`), and the unstable stratification amplifies it. With vic2d patched to
+dump its raw float32 fields (`vic2d-raw-dump.patch`), after 10 steps:
+
+| n | vicflow float64 − vic2d | vicflow float64 − (float64 with vic2d's float32 positions) | the latter − vic2d (rms) | vicflow float32 − float64 |
+|---|---|---|---|---|
+| 512 | 0.11 % | 0.11 % | 3.4e-6 (rms ÷ 7) | 0.003 % |
+| 1024 | 0.30 % | 0.30 % | 5.3e-6 (÷ 11) | 0.003 % |
+| 2048 | 0.82 % | 0.82 % | 7.7e-6 (÷ 20) | 0.005 % |
+| 4096 | 2.41 % | 2.41 % | 1.2e-5 (÷ 28) | 0.009 % |
+
+(max |Δω| / max |ω| unless noted.) Emulating vic2d's position rounding in vicflow
+reproduces the gap exactly, at the same node (y = 2453 at 4096²), and grows ~2.8×
+per doubling of n. Restarted from vic2d's own fields, one vicflow step agrees
+with vic2d to ~1e-5 of max |ω| at every step (checked at 512²): the schemes are the same, the
+difference is vic2d's float32 rounding, amplified. vicflow is the more accurate of
+the two; nothing to fix. The other reference cases have smooth fields or few
+steps, where this rounding stays below the precision of the images.
 
 ![comparison](comparison.png)
 
