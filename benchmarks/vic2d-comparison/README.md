@@ -7,6 +7,31 @@ record for a possible paper. **The machine is a laptop: see
 
 Recorded 2026-12-02 on the RTX machine.
 
+> [!WARNING]
+> **The CPU timings below are wrong: vic2d was run in a pathological thread setting.**
+> On Linux, vic2d's CMake build compiles the MUDPACK multigrid solver with OpenMP (macOS
+> builds do not), which opens about 90 000 small parallel regions per step. With
+> `OMP_NUM_THREADS=32` on a 32-thread laptop, every hardware thread was taken, so each
+> region's barrier waited for threads preempted by other processes. vicflow CPU was slowed
+> too, much less. Measured again on the same machine on 2026-12-13 (one run each, mean of
+> steps 3 and 4), with each program at its best thread count:
+>
+> | Time per step | 2048² | 4096² |
+> |---|---|---|
+> | vic2d, 8 threads on the performance cores | 0.41 s | 2.60 s |
+> | vic2d, 24 threads | 0.64 s | 3.17 s |
+> | vicflow CPU, 8 threads | 1.94 s | 8.45 s |
+> | vicflow CPU, 32 threads (the setting used below) | 4.85 s | 13.0 s |
+>
+> **On these 8 laptop cores, vic2d is 3 to 5× faster than vicflow, not 20 to 36× slower.**
+> On a 48-core server socket, with long runs, vicflow CPU is 1.2 to 1.4× faster than the
+> best vic2d: see [`../vic2d-comparison-server/`](../vic2d-comparison-server/), which
+> replaces the CPU part of this page (and shows that vic2d's cost per step varies by up to
+> 2× from step to step, so short runs like these are only indicative). vicflow on the GPU
+> (52 ms per step at 4096²) is about 50× faster than the best laptop vic2d, not 5 000 to
+> 9 000×. The field comparison below is unaffected (vic2d gives the same results at every
+> thread count).
+
 ## Case
 
 Mark Stock's recipe for his buoyant color images (his img19 command, scaled to
@@ -155,7 +180,8 @@ and vicflow, steps 0 and 10) are not in the repository: they are 100 MB.
 
 ## Observations
 
-- vicflow on the CPU is 20× to 36× faster per step than vic2d on the same cores,
+- (Wrong, see the warning at the top: the slowness was vic2d's OpenMP setting.)
+  vicflow on the CPU is 20× to 36× faster per step than vic2d on the same cores,
   both using nearly all of them: the gap is algorithmic or in the
   implementation, not in the parallelism. MUDPACK reports "solved in 0 cycles"
   at every step of this case, so the multigrid Poisson solve is probably not
