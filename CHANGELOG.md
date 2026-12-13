@@ -63,6 +63,9 @@ now so that they need not change later. See "Migrating to 1.0" below.
 - The advice of `SimulationDiverged` fits the run's settings (it no longer
   suggests `time_order=2` to a run that uses it).
 - Docstrings for the whole frozen API (`max_speed` includes the freestream).
+- The Triton kernel asks for fused multiply-add explicitly. Triton 3.10 turns
+  it off by default, which would have changed results and speed; Triton 3.9
+  no longer warns about it.
 
 ## [0.4.0] - 2026-12-09
 
