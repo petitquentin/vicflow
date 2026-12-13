@@ -52,6 +52,11 @@ now so that they need not change later. See "Migrating to 1.0" below.
 - The save file policy is documented (what may change within a format
   version), and a file written by 0.4.0 in format 2 is tested to load.
 - Python 3.14 is tested in CI and listed as supported.
+- With a fixed `dt`, a run warns (once, at its finiteness checks) when the
+  fastest fluid moves more than 4 cells per step: beyond that, a run can
+  gain energy and blow up with finite fields, which the checks did not
+  catch (a Rayleigh-Taylor scene with sharp density layers did; vic2d does
+  the same). The advice is `courant=3`; the time-stepping guide explains it.
 - A documentation site, https://petitquentin.github.io/vicflow/ (MkDocs with
   Material, API reference generated from the docstrings), built in CI and
   published to GitHub Pages from `main`.
@@ -66,6 +71,14 @@ now so that they need not change later. See "Migrating to 1.0" below.
 - The Triton kernel asks for fused multiply-add explicitly. Triton 3.10 turns
   it off by default, which would have changed results and speed; Triton 3.9
   no longer warns about it.
+
+### Changed results
+- Density and color diffuse at walls with a mirror image beyond the wall,
+  `2 (f[1] - f[0])`, instead of vic2d's one-sided stencil, which could push a
+  wall value out of the field's range (a density drifted 1 % beyond its
+  extremes at a wall over a few thousand steps) and did not conserve the
+  field. Runs with walls and a density or color diffusivity change slightly
+  next to the walls. The vorticity keeps vic2d's stencil.
 
 ## [0.4.0] - 2026-12-09
 

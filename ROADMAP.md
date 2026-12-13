@@ -37,9 +37,6 @@ are noted in the CHANGELOG.
 **Remaining steps**:
 
 - validate the kernels on fields of more than 2³¹ elements;
-- understand two anomalies: a palette scene that blows up around t = 6, and
-  a discrepancy of up to 2.4 % of the maximum vorticity with vic2d at a few
-  sharp interfaces in one 4096² case;
 - a release candidate, `1.0.0rc1` (`pip install --pre vicflow`), used for
   real work for a while, then 1.0.0.
 

@@ -5,7 +5,7 @@ import pytest
 
 from vicflow import Grid, Simulation
 from vicflow.advect import interpolate, node_index
-from vicflow.diffusion import second_difference
+from vicflow.diffusion import diffuse, second_difference
 from vicflow.poisson import Poisson
 from vicflow.walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
@@ -65,13 +65,38 @@ def test_spectral_is_exact_for_sine_modes_in_a_box():
     np.testing.assert_allclose(v, -a * np.cos(a * x) * np.sin(b * y), atol=1e-10)
 
 
-def test_wall_diffusion_stencil_is_vic2d_s():
+def test_wall_diffusion_stencils():
     f = np.random.default_rng(1).random((7, 6))
-    d = second_difference(f, 0, boundary=True)
+    # the vorticity: vic2d's one-sided stencil
+    d = second_difference(f, 0, boundary=True, zero_outside=True)
     np.testing.assert_allclose(d[1:-1], f[2:] + f[:-2] - 2 * f[1:-1])
     np.testing.assert_allclose(d[0], -f[2] + 6 * f[1] - 5 * f[0])
     np.testing.assert_allclose(d[-1], -f[-3] + 6 * f[-2] - 5 * f[-1])
+    np.testing.assert_allclose(second_difference(f.T, 1, True, zero_outside=True), d.T)
+    # the scalars: a mirror image beyond the wall
+    d = second_difference(f, 0, boundary=True)
+    np.testing.assert_allclose(d[1:-1], f[2:] + f[:-2] - 2 * f[1:-1])
+    np.testing.assert_allclose(d[0], 2 * (f[1] - f[0]))
+    np.testing.assert_allclose(d[-1], 2 * (f[-2] - f[-1]))
     np.testing.assert_allclose(second_difference(f.T, 1, boundary=True), d.T)
+
+
+def test_scalar_diffusion_at_walls_keeps_the_range_and_the_total():
+    # 1 on the wall and the next node, 0 beyond: vic2d's stencil pushed the wall
+    # node above 1 (-0 + 6 - 5 > 0), so a density drifted out of its range
+    grid = Grid(16, 12, "wall", "wall")
+    f = np.zeros(grid.shape)
+    f[:, :2] = 1.0
+    g = diffuse(f, 0.1 * grid.h**2, 1.0, grid.h, grid.boundaries)
+    assert g.min() >= 0 and g.max() <= 1
+    for _ in range(100):
+        g = diffuse(g, 0.1 * grid.h**2, 1.0, grid.h, grid.boundaries)
+    assert g.min() >= 0 and g.max() <= 1
+    # zero flux through the walls: the trapezoidal total is kept
+    w = np.ones(grid.shape)
+    w[[0, -1], :] *= 0.5
+    w[:, [0, -1]] *= 0.5
+    assert abs((w * g).sum() - (w * f).sum()) < 1e-12 * (w * f).sum()
 
 
 def test_node_index_reflects_about_the_walls():

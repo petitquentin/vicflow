@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 
@@ -96,3 +98,22 @@ def test_shifting_the_initial_condition_shifts_the_flow(vic2d_mean_flow):
         assert diff > 1e-6
     else:
         assert diff < 1e-10
+
+
+def test_long_fixed_steps_warn_once():
+    # a uniform freestream of 10 crosses 6.4 cells per step of 0.02 on 32 cells
+    grid = Grid.square(32)
+
+    def sim(**kwargs):
+        args = dict(viscosity=1e-3, dt=0.02, freestream=(10.0, 0.0), check_finite_every=2)
+        return Simulation(grid, np.zeros(grid.shape), **(args | kwargs))
+
+    s = sim()
+    with pytest.warns(RuntimeWarning, match=r"6\.4 cells per step.*courant=3"):
+        s.run(4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        s.run(4)  # once per simulation
+        sim(dt=0.01).run(4)  # 3.2 cells: fine
+        sim(courant=3.0).run(4)  # the user chose the steps
+        sim(check_finite_every=None).run(4)  # no checks asked for

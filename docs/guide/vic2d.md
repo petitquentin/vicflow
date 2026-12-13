@@ -31,7 +31,7 @@ large time steps and it can blow up next to walls.
 | `-cn` | a fixed `dt = cn / n` on an `n`-cell grid |
 | `-constcn` | `courant`, same units (cells per step) but another rule, so steps differ |
 | `-t` | `density`, with `gravity=(0, 1)` |
-| `-td`, `-cd` | `diffusivity`, `color_diffusivity` (vicflow's default: the viscosity; vic2d's: 1e-3) |
+| `-td`, `-cd` | `density_diffusivity`, `color_diffusivity` (vicflow's default: the viscosity; vic2d's: 1e-3) |
 | `-m`, `-mf` | `obstacle` (one correction per step instead of up to 100 Poisson solves) |
 | `-qf` | `sources.Rate` |
 | `-va` | `sources.Noise` |
@@ -54,3 +54,17 @@ of vic2d with a macOS build and a few bug fixes.
 [`validation/turbulence_vs_legacy.py`](https://github.com/petitquentin/vicflow/blob/main/validation/turbulence_vs_legacy.py)
 runs a larger case (decaying turbulence, 1024²) with both codes and draws
 them side by side: they stay 0.999 correlated at t = 2.
+
+## Known differences
+
+- At walls, vicflow diffuses density and color with a mirror image beyond
+  the wall, which keeps them within their range and conserves them. vic2d's
+  one-sided stencil can push a wall value out of range (a density drifted
+  1 % beyond its extremes over a few thousand steps).
+- vic2d computes the advection's departure points in float32 in domain
+  units, so near node i a position is only known to about i · 2⁻²⁴ cells.
+  vicflow works with node indices and small offsets, and its float32 runs
+  stay closer to float64. At sharp density jumps the buoyancy amplifies
+  vic2d's rounding: on Mark Stock's `img19` recipe at 4096², the two differ
+  by 2.4 % of the maximum vorticity after 10 steps, all of it explained by
+  this rounding ([details](https://github.com/petitquentin/vicflow/tree/main/benchmarks/vic2d-comparison)).

@@ -38,6 +38,10 @@ SHORT_STEP = 0.25
 MAX_EXTRAPOLATION = 4.0
 # run_until ends without stepping when less than this fraction of a step remains
 LEFTOVER = 1e-9
+# With a fixed dt (no courant), a flow moving more than this many cells per step
+# draws a warning: such steps can make a run gain energy and blow up, NaN-free
+# (a Rayleigh-Taylor run did from about 4; vic2d does the same).
+LONG_STEP_CELLS = 4.0
 # the momentum an obstacle removes is summed on the device, and added to a
 # float64 total on the host every this many steps (one read back each time)
 IMPULSE_FOLD = 64
@@ -468,8 +472,12 @@ class Simulation:
     extrapolated linearly in time to the end of the step from its rate of
     change over the previous step, so an accelerating flow is caught one step
     early, and the step grows by at most a factor 1.4 from one step to the
-    next. The advection is stable at any step; ``courant`` bounds
-    its error, and order 1 needs a smaller value than order 2 next to walls.
+    next. The advection of a given velocity is stable at any step, but the
+    flow as a whole is not: when the fluid moves more than about 4 cells per
+    step, a run can gain energy and blow up while its fields stay finite
+    (vic2d's too). ``courant=3`` or less avoids it, for flows that speed up
+    such as Rayleigh-Taylor; order 1 needs a smaller value than order 2 next
+    to walls.
     vic2d's ``-constcn`` uses the same units (cells per step) with a
     different rule (a running average of the speed over a few steps), so
     its time steps are not reproduced exactly. ``last_dt`` is the step the
@@ -508,7 +516,9 @@ class Simulation:
     it off), the fields are checked for NaNs and infinities, which raises
     :class:`SimulationDiverged` instead of carrying on with a broken flow.
     Each check reads one value back from the device. With ``courant``, the
-    maximum speed read at every step catches a blow-up at once.
+    maximum speed read at every step catches a blow-up at once. With a fixed
+    ``dt``, the checks also warn (once) when the fastest fluid moves more
+    than 4 cells per step, the start of the instability above.
 
     ``save(path)`` writes the whole state to a file and
     ``Simulation.load(path)`` resumes from it: on the same backend, device
@@ -657,6 +667,7 @@ class Simulation:
         self._prev_span: float | None = None
         # the last step the adaptive rule chose, for its growth limit
         self._planned_dt: float | None = None
+        self._warned_long_steps = False
         # the last step at which every field was checked finite
         self._last_finite_step: int | None = None
         self._update_velocity()
@@ -1182,6 +1193,23 @@ class Simulation:
         every = self.check_finite_every
         if every and self._step_count % every == 0:
             self.check_finite()
+            if self.courant is None and not self._warned_long_steps:
+                self._check_step_length(dt)
+
+    def _check_step_length(self, dt: float) -> None:
+        """Warn once if a fixed step lets the flow move more than LONG_STEP_CELLS cells."""
+        cells = self.max_speed() * dt / self._grid.h
+        if cells > LONG_STEP_CELLS:
+            self._warned_long_steps = True
+            warnings.warn(
+                f"at t = {self._time:g} the fastest fluid moves {cells:.1f} cells per step "
+                f"(dt = {dt:g}): with a fixed dt, steps of more than about "
+                f"{LONG_STEP_CELLS:g} cells can make a run gain energy and blow up, without "
+                "NaNs. Pass courant=3 to shorten the steps as the flow speeds up (dt then "
+                "becomes the largest step).",
+                RuntimeWarning,
+                stacklevel=4,
+            )
 
     def run(
         self, steps: int, *, callback: Callable[[Simulation], object] | None = None, every: int = 1
