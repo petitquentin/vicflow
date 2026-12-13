@@ -230,6 +230,31 @@ def test_a_failing_or_wrong_kernel_falls_back_with_a_warning(monkeypatch):
         assert not backend.use_fused_kernel
 
 
+def test_triton_kernels_pin_fp_fusion(monkeypatch):
+    """FMA fusion is Triton's default up to 3.9 only: every launch must ask for it."""
+    if default_device().type != "cuda":
+        pytest.skip("Triton runs on CUDA")
+    from vicflow.backends.kernels import triton_advect
+
+    grid = Grid(37, 53, "open", "wall")
+    backend = fused_backend(grid)
+    seen = {}
+    for name in ("_advect_kernel", "_sample_kernel"):
+        kernel = getattr(triton_advect, name)
+
+        def spy(*args, _run=kernel.run, _name=name, **kwargs):
+            seen[_name] = kwargs.get("enable_fp_fusion")
+            return _run(*args, **kwargs)
+
+        monkeypatch.setattr(kernel, "run", spy)
+    w = backend.asarray(np.random.default_rng(9).standard_normal((1, *grid.shape)))
+    u = backend.asarray(np.zeros(grid.shape))
+    p = backend.asarray(np.array([3.25]))
+    triton_advect.advect(w, (u, u), (u, u), (u, u), 0.5, grid.boundaries)
+    triton_advect.sample(w, p, p, grid.boundaries)
+    assert seen == {"_advect_kernel": True, "_sample_kernel": True}
+
+
 def test_simulation_with_and_without_fused_kernel():
     grid = Grid.square(128)
     w = smooth_random_vorticity(128)

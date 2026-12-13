@@ -36,11 +36,7 @@ are noted in the CHANGELOG.
 
 **Remaining steps**:
 
-- review the whole public API (names, signatures, error messages,
-  docstrings), ship type information (`py.typed`) and type-check it in CI;
-- a documentation site with a user guide and an API reference;
-- validate CUDA with the PyTorch and Triton versions that `pip` installs
-  today, and the kernels on fields of more than 2³¹ elements;
+- validate the kernels on fields of more than 2³¹ elements;
 - understand two anomalies: a palette scene that blows up around t = 6, and
   a discrepancy of up to 2.4 % of the maximum vorticity with vic2d at a few
   sharp interfaces in one 4096² case;
