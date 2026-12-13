@@ -1,5 +1,5 @@
 #!/bin/bash
-# run1.sh PROG N STEPS THREADS LABEL   PROG: vic2d-omp | vic2d-serialmud | vic2d-native | vicflow
+# run.sh PROG N STEPS THREADS LABEL   PROG: vic2d-omp | vic2d-serialmud | vic2d-native | vicflow
 # Pins THREADS physical cores of NUMA node 0 (first-touch keeps memory there); appends a JSON
 # line to $BENCH/results.jsonl. $BENCH holds the builds (build_vic2d.sh), the inputs n<N>/
 # (gen_inputs.py of ../vic2d-comparison) and cores_node0.txt (one CPU per physical core of
@@ -7,6 +7,7 @@
 set -u; export LC_ALL=C
 prog=$1; n=$2; steps=$3; t=$4; label=$5
 P=${BENCH:-$HOME/vic2d-bench}
+here=$(dirname "$(readlink -f "$0")")   # before the cd below
 cores=$(tr , '\n' < $P/cores_node0.txt | head -n $t | paste -sd,)
 d=$P/runs/$label; rm -rf $d; mkdir -p $d; cd $d
 export OMP_NUM_THREADS=$t OMP_PLACES=cores OMP_PROC_BIND=close MKL_NUM_THREADS=$t
@@ -21,7 +22,7 @@ case $prog in
   vicflow)
     cp $P/n$n/*.png .
     CUDA_VISIBLE_DEVICES= PYTHONPATH=${VICFLOW_SRC:-$P/vicflow-src/src} /usr/bin/time -v taskset -c $cores \
-      ${PY:-python} -u $(dirname "$(readlink -f "$0")")/bench_vicflow.py $n cpu $steps $t ${SAVE:+$d/final.npz} > out.log 2> time.log
+      ${PY:-python} -u $here/bench_vicflow.py $n cpu $steps $t ${SAVE:+$d/final.npz} > out.log 2> time.log
     rm -f temp.png color.png
     steps_json=$(grep RESULT out.log | sed 's/RESULT //' | python3 -c 'import json,sys; print(",".join(map(str, json.load(sys.stdin)["step_s"])))')
     last=$(grep RESULT out.log | sed 's/RESULT //' | python3 -c 'import json,sys; print(json.load(sys.stdin)["max_speed"])') ;;
