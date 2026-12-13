@@ -28,6 +28,7 @@ MODES = {"periodic": 0, "wall": 1, "open": 2}
 # Compile options of every launch. Fusing a * b + c into one FMA instruction is Triton's
 # default up to 3.9, but 3.10 turns it off: pin it so that results and speed do not
 # depend on the Triton version (and Triton 3.9 does not warn about the coming change).
+# TRITON_FORCE_DISABLE_FP_FUSION=1 still overrides it.
 LAUNCH_OPTIONS = {"enable_fp_fusion": True}
 
 
