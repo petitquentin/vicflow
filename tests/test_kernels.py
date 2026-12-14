@@ -318,3 +318,105 @@ def test_a_sampling_kernel_that_returns_nans_falls_back(monkeypatch):
     with pytest.warns(RuntimeWarning, match="nan"):
         backend = TorchBackend(Grid.square(16), "fd2", np.float32, default_device())
     assert not backend.use_fused_kernel and backend._fused_sample is None
+
+
+# Fields of more than 2^31 elements in all: the kernels' 64-bit offsets between fields.
+# Tens of GB of GPU memory, so opt-in: VICFLOW_LARGE_TESTS=1 (skipped too if memory is short).
+LARGE_TESTS = os.environ.get("VICFLOW_LARGE_TESTS") == "1"
+
+
+def kernel_module():
+    name = {"cuda": "triton_advect", "mps": "metal_advect"}.get(default_device().type)
+    if name is None:
+        pytest.skip("no GPU")
+    require_kernel(TorchBackend(Grid.square(16), "fd2", np.float32, default_device()))
+    return importlib.import_module(f"vicflow.backends.kernels.{name}")
+
+
+def require_memory(nbytes):
+    if not LARGE_TESTS:
+        pytest.skip("set VICFLOW_LARGE_TESTS=1 to run (tens of GB of GPU memory)")
+    device = default_device()
+    if device.type == "cuda":
+        free = torch.cuda.mem_get_info(device)[0]
+    else:
+        free = torch.mps.recommended_max_memory() - torch.mps.driver_allocated_memory()
+    if free < 1.1 * nbytes:
+        pytest.skip(f"needs ~{nbytes / 2**30:.0f} GiB of GPU memory, {free / 2**30:.0f} free")
+
+
+def cellular_flow(nx, ny, amplitude, device):
+    """u, v of a cellular flow (one cell per domain), without large temporaries."""
+    x = torch.arange(nx, device=device, dtype=torch.float32) * (2 * np.pi / nx)
+    y = torch.arange(ny, device=device, dtype=torch.float32) * (2 * np.pi / ny)
+    u = torch.cos(x)[:, None] * torch.sin(y)[None, :]
+    v = torch.sin(x)[:, None] * torch.cos(y)[None, :]
+    return u.mul_(amplitude), v.mul_(-amplitude)
+
+
+@pytest.mark.parametrize(
+    "k, shape, bounds",
+    [
+        # vorticity, density, RGB and one more: the last field starts beyond 2^31
+        (6, (20801, 20800), ("wall", "open")),
+        # 40 fields, beyond 2^32 in all
+        (40, (10400, 10400), ("periodic", "periodic")),
+    ],
+    ids=["beyond-2^31", "beyond-2^32"],
+)
+def test_fused_advection_of_more_than_2_31_elements(k, shape, bounds):
+    """Each field of a large stack advects as it does alone (small offsets), bit for bit."""
+    kernel = kernel_module()
+    n = shape[0] * shape[1]
+    assert k * n > 2**31 and n < 2**31
+    require_memory(4 * (2 * k * n + 4 * n))  # fields, output, u, v, one field alone
+    device = default_device()
+    fields = torch.empty((k, *shape), device=device)
+    fields.uniform_(-1, 1, generator=torch.Generator(device).manual_seed(0))
+    vel = cellular_flow(*shape, 3.3, device)  # up to 3.3 cells per unit of s
+    out = kernel.advect(fields, vel, vel, vel, 1.0, bounds, limit_from=1, zero_outside=1)
+    for f in [0, 1, *range(k - 4, k)]:  # the first two and the last ones (beyond 2^31)
+        alone = kernel.advect(
+            fields[f : f + 1],
+            vel,
+            vel,
+            vel,
+            1.0,
+            bounds,
+            limit_from=0 if f >= 1 else None,
+            zero_outside=1 if f < 1 else 0,
+        )[0]
+        assert not torch.equal(alone, fields[f]), "the flow did not move anything"
+        if not torch.equal(out[f], alone):
+            diff = float((out[f] - alone).abs().max())
+            pytest.fail(f"field {f} (offset {f * n}) differs by up to {diff}")
+        del alone
+
+
+@pytest.mark.parametrize(
+    "k, shape, m",
+    [
+        (6, (20801, 20800), 100_000),  # fields beyond 2^31
+        (5, (64, 48), 2**31 // 5 + 4097),  # the output beyond 2^31
+    ],
+    ids=["fields-beyond-2^31", "output-beyond-2^31"],
+)
+def test_fused_sampling_of_more_than_2_31_elements(k, shape, m):
+    kernel = kernel_module()
+    n = shape[0] * shape[1]
+    assert max(k * n, k * m) > 2**31
+    require_memory(4 * (k * n + 2 * m + k * m + 2 * m))
+    device = default_device()
+    gen = torch.Generator(device).manual_seed(1)
+    fields = torch.empty((k, *shape), device=device).uniform_(-1, 1, generator=gen)
+    # positions inside and up to 3 cells beyond every edge
+    px = torch.empty(m, device=device).uniform_(-3, shape[0] + 3, generator=gen)
+    py = torch.empty(m, device=device).uniform_(-3, shape[1] + 3, generator=gen)
+    bounds = ("open", "wall")
+    out = kernel.sample(fields, px, py, bounds)
+    for f in [0, 1, k - 2, k - 1]:
+        alone = kernel.sample(fields[f : f + 1], px, py, bounds)[0]
+        if not torch.equal(out[f], alone):
+            diff = float((out[f] - alone).abs().max())
+            pytest.fail(f"field {f} differs by up to {diff}")
+        del alone
