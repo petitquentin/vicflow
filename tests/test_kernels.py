@@ -340,12 +340,13 @@ def require_memory(nbytes):
     gc.collect()
     device = default_device()
     if device.type == "cuda":
+        index = torch.cuda.current_device() if device.index is None else device.index
         torch.cuda.empty_cache()
-        free = torch.cuda.mem_get_info(device)[0]
+        free = torch.cuda.mem_get_info(index)[0]
         # a per-process cap (torch.cuda.set_per_process_memory_fraction) binds first
-        total = torch.cuda.get_device_properties(device).total_memory
-        cap = torch.cuda.get_per_process_memory_fraction(device) * total
-        free = min(free, cap - torch.cuda.memory_reserved(device))
+        total = torch.cuda.get_device_properties(index).total_memory
+        cap = torch.cuda.get_per_process_memory_fraction(index) * total
+        free = min(free, cap - torch.cuda.memory_reserved(index))
     else:
         torch.mps.empty_cache()
         free = torch.mps.recommended_max_memory() - torch.mps.driver_allocated_memory()
