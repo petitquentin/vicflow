@@ -45,7 +45,7 @@ def test_each_channel_moves_like_a_density_without_buoyancy(grid, limiter):
     sim = Simulation(grid, w, color=rgb, color_diffusivity=2e-3, **kwargs)
     sim.run(10)
     for c in range(3):
-        ref = Simulation(grid, w, density=rgb[c], diffusivity=2e-3, buoyancy=0.0, **kwargs)
+        ref = Simulation(grid, w, density=rgb[c], density_diffusivity=2e-3, buoyancy=0.0, **kwargs)
         ref.run(10)
         np.testing.assert_allclose(sim.color[c], ref.density, rtol=0, atol=1e-14)
 
@@ -56,8 +56,8 @@ def test_color_alongside_density():
     w, rgb = fields(grid)
     kwargs = {"viscosity": 1e-3, "dt": 0.005, "buoyancy": 5.0}
     rho = rgb[0] - 0.5
-    sim = Simulation(grid, w, density=rho, diffusivity=1e-4, color=rgb, **kwargs)
-    ref = Simulation(grid, w, density=rho, diffusivity=1e-4, **kwargs)
+    sim = Simulation(grid, w, density=rho, density_diffusivity=1e-4, color=rgb, **kwargs)
+    ref = Simulation(grid, w, density=rho, density_diffusivity=1e-4, **kwargs)
     sim.run(10)
     ref.run(10)
     np.testing.assert_array_equal(sim.density, ref.density)
@@ -66,8 +66,8 @@ def test_color_alongside_density():
     assert sim.color.shape == rgb.shape
 
     # a color channel equal to the density follows it exactly, given the same diffusivity
-    same = Simulation(grid, w, density=rho, diffusivity=1e-4, color=rho[None], **kwargs)
-    other = Simulation(grid, w, density=rho, diffusivity=1e-4, color=rho[None], **kwargs)
+    same = Simulation(grid, w, density=rho, density_diffusivity=1e-4, color=rho[None], **kwargs)
+    other = Simulation(grid, w, density=rho, density_diffusivity=1e-4, color=rho[None], **kwargs)
     same.color_diffusivity = 1e-4
     same.run(10)
     other.run(10)

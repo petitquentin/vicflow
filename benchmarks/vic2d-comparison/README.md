@@ -7,6 +7,31 @@ record for a possible paper. **The machine is a laptop: see
 
 Recorded 2026-12-02 on the RTX machine.
 
+> [!WARNING]
+> **The CPU timings below are wrong: vic2d was run in a pathological thread setting.**
+> On Linux, vic2d's CMake build compiles the MUDPACK multigrid solver with OpenMP (macOS
+> builds do not), which opens about 90 000 small parallel regions per step. With
+> `OMP_NUM_THREADS=32` on a 32-thread laptop, every hardware thread was taken, so each
+> region's barrier waited for threads preempted by other processes. vicflow CPU was slowed
+> too, much less. Measured again on the same machine on 2026-12-13 (one run each, mean of
+> steps 3 and 4), with each program at its best thread count:
+>
+> | Time per step | 2048² | 4096² |
+> |---|---|---|
+> | vic2d, 8 threads on the performance cores | 0.41 s | 2.60 s |
+> | vic2d, 24 threads | 0.64 s | 3.17 s |
+> | vicflow CPU, 8 threads | 1.94 s | 8.45 s |
+> | vicflow CPU, 32 threads (the setting used below) | 4.85 s | 13.0 s |
+>
+> **On these 8 laptop cores, vic2d is 3 to 5× faster than vicflow, not 20 to 36× slower.**
+> On a 48-core server socket, with long runs, vicflow CPU is 1.2 to 1.4× faster than the
+> best vic2d: see [`../vic2d-comparison-server/`](../vic2d-comparison-server/), which
+> replaces the CPU part of this page (and shows that vic2d's cost per step varies by up to
+> 2× from step to step, so short runs like these are only indicative). vicflow on the GPU
+> (52 ms per step at 4096²) is about 50× faster than the best laptop vic2d, not 5 000 to
+> 9 000×. The field comparison below is unaffected (vic2d gives the same results at every
+> thread count).
+
 ## Case
 
 Mark Stock's recipe for his buoyant color images (his img19 command, scaled to
@@ -118,10 +143,34 @@ half a quantization level is 4.6e-5; color: 7.6e-6) and its 8-bit density image
 
 The vorticity fields correlate at 0.999997. The differences with vic2d sit on a
 few sharp stripe interfaces (the largest at y = 2453, where the color differs
-most too); elsewhere they are at the level of the image quantization. The
-cause (vic2d's reading of the input images, operation order in float32 at a
-density jump) has not been investigated; earlier reference cases matched vic2d
-to the 16-bit precision of its images. CPU and GPU agree to float32 rounding.
+most too); elsewhere they are at the level of the image quantization. CPU and
+GPU agree to float32 rounding.
+
+**Cause: vic2d's float32 positions** (investigated 2026-12-13, `float32_gap.py`).
+vic2d computes the departure points of the advection in domain units (0 to 1)
+in float32, then `(n - 1) * x` in float32: near index i the interpolation offset
+is only known to about i · 2⁻²⁴ cells, 2.4e-4 cells at 4096². vicflow works with
+integer node indices plus small offsets, so its float32 run stays within 9e-5 of
+float64. At a sharp density jump, a position error moves the interpolated density
+by up to the jump times that error; the baroclinic term turns a density error δ
+into a vorticity error of order (dt / h) δ = 50 δ per step here (dt / h is fixed by
+`-cn 50`), and the unstable stratification amplifies it. With vic2d patched to
+dump its raw float32 fields (`vic2d-raw-dump.patch`), after 10 steps:
+
+| n | vicflow float64 − vic2d | vicflow float64 − (float64 with vic2d's float32 positions) | the latter − vic2d (rms) | vicflow float32 − float64 |
+|---|---|---|---|---|
+| 512 | 0.11 % | 0.11 % | 3.4e-6 (rms ÷ 7) | 0.003 % |
+| 1024 | 0.30 % | 0.30 % | 5.3e-6 (÷ 11) | 0.003 % |
+| 2048 | 0.82 % | 0.82 % | 7.7e-6 (÷ 20) | 0.005 % |
+| 4096 | 2.41 % | 2.41 % | 1.2e-5 (÷ 28) | 0.009 % |
+
+(max |Δω| / max |ω| unless noted.) Emulating vic2d's position rounding in vicflow
+reproduces the gap exactly, at the same node (y = 2453 at 4096²), and grows ~2.8×
+per doubling of n. Restarted from vic2d's own fields, one vicflow step agrees
+with vic2d to ~1e-5 of max |ω| at every step (checked at 512²): the schemes are the same, the
+difference is vic2d's float32 rounding, amplified. vicflow is the more accurate of
+the two; nothing to fix. The other reference cases have smooth fields or few
+steps, where this rounding stays below the precision of the images.
 
 ![comparison](comparison.png)
 
@@ -131,7 +180,8 @@ and vicflow, steps 0 and 10) are not in the repository: they are 100 MB.
 
 ## Observations
 
-- vicflow on the CPU is 20× to 36× faster per step than vic2d on the same cores,
+- (Wrong, see the warning at the top: the slowness was vic2d's OpenMP setting.)
+  vicflow on the CPU is 20× to 36× faster per step than vic2d on the same cores,
   both using nearly all of them: the gap is algorithmic or in the
   implementation, not in the parallelism. MUDPACK reports "solved in 0 cycles"
   at every step of this case, so the multigrid Poisson solve is probably not

@@ -84,11 +84,13 @@ y = "wall"
 
 ### `[simulation]`
 
-Any of `Simulation`'s parameters: `viscosity`, `dt`, `diffusivity`,
+Any of `Simulation`'s parameters: `viscosity`, `dt`, `density_diffusivity`,
 `color_diffusivity`, `buoyancy`, `gravity`, `freestream`, `poisson`,
 `time_order`, `vic2d_mean_flow`, `limiter`, `courant`,
-`check_finite_every`. `viscosity`, `dt`, `diffusivity` and
+`check_finite_every`. `viscosity`, `dt`, `density_diffusivity` and
 `color_diffusivity` may be given in cell sizes (`"2e-3 h"`, `"0.5 h"`).
+`diffusivity`, the name of `density_diffusivity` before vicflow 1.0, is
+still read.
 Without a recipe, the defaults are the recipes': `viscosity = "1e-3 h"`,
 `dt = 0.005` (the largest step) and `courant = 2`.
 

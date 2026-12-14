@@ -29,9 +29,12 @@ from os import PathLike
 import numpy as np
 import png
 
+from vicflow._types import ArrayLike
 from vicflow.grid import Grid
 
-PLANES = {1: "L", 2: "LA", 3: "RGB", 4: "RGBA"}
+__all__ = ["read_color", "read_image", "resample", "write_image"]
+
+_PLANES = {1: "L", 2: "LA", 3: "RGB", 4: "RGBA"}
 
 
 def _as_numpy(field, float64: bool = True) -> np.ndarray:
@@ -50,12 +53,13 @@ def _as_numpy(field, float64: bool = True) -> np.ndarray:
 
 
 def read_image(
-    path: str | PathLike, vmin: float = 0.0, vmax: float = 1.0, *, grid: Grid | None = None
+    path: str | PathLike, *, vmin: float = 0.0, vmax: float = 1.0, grid: Grid | None = None
 ) -> np.ndarray:
     """All the channels of a PNG, as a float64 array ``(channels, nx, ny)``.
 
     The channels are those of the file: 1 (grayscale), 2 (grayscale and
-    alpha), 3 (RGB) or 4 (RGBA); palette images are expanded to RGB(A).
+    alpha), 3 (RGB) or 4 (RGBA); palette images are expanded to RGB(A). A
+    grayscale image gives ``(1, nx, ny)``: take ``[0]`` for a scalar field.
     Values are mapped from ``0 .. 2^bits - 1`` to ``[vmin, vmax]``.
     With a ``grid``, the image is resampled to its nodes (:func:`resample`);
     otherwise there is one node per pixel.
@@ -78,20 +82,20 @@ def read_image(
 
 
 def read_color(
-    path: str | PathLike, vmin: float = 0.0, vmax: float = 1.0, *, grid: Grid | None = None
+    path: str | PathLike, *, vmin: float = 0.0, vmax: float = 1.0, grid: Grid | None = None
 ) -> np.ndarray:
     """An RGB color field ``(3, nx, ny)`` from a PNG, values in ``[vmin, vmax]``.
 
     Grayscale images give three equal channels; an alpha channel is ignored.
     With a ``grid``, the image is resampled to its nodes (:func:`resample`).
     """
-    f = read_image(path, vmin, vmax, grid=grid)
+    f = read_image(path, vmin=vmin, vmax=vmax, grid=grid)
     if len(f) in (2, 4):
         f = f[:-1]  # drop alpha
     return np.repeat(f, 3, axis=0) if len(f) == 1 else f
 
 
-def resample(field, grid: Grid) -> np.ndarray:
+def resample(field: ArrayLike, grid: Grid) -> np.ndarray:
     """A field or an image resampled to the nodes of ``grid``.
 
     ``field`` is ``(sx, sy)`` or ``(channels, sx, sy)``, of any size; the
@@ -172,7 +176,8 @@ def _resample_axis(f: np.ndarray, axis: int, n: int, wall: bool) -> np.ndarray:
 
 def write_image(
     path: str | PathLike,
-    field,
+    field: ArrayLike,
+    *,
     bits: int = 8,
     vmin: float = 0.0,
     vmax: float = 1.0,
@@ -191,7 +196,7 @@ def write_image(
     f = _as_numpy(field)
     if f.ndim == 2:
         f = f[None]
-    if f.ndim != 3 or len(f) not in PLANES:
+    if f.ndim != 3 or len(f) not in _PLANES:
         raise ValueError(f"expected (nx, ny) or (1 to 4, nx, ny), got shape {np.shape(field)}")
     if np.isnan(f).any():
         raise ValueError("the field has NaNs")

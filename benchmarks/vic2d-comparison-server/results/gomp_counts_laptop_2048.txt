@@ -1,0 +1,12 @@
+# GOMP_parallel calls per outlined function (gompcount.c), vic2d omp build, 2048², 4 steps
+# plus initialization, 8 threads, on the laptop. Symbols resolved with nm.
+88698 rmd2spp_._omp_fn.0
+88698 rmd2spp_._omp_fn.1
+88698 rmd2spp_._omp_fn.2
+88698 rmd2spp_._omp_fn.3
+26548 resmd2sp_._omp_fn.0
+26548 res2_._omp_fn.0
+20 diffuse_scalar_2d._omp_fn.2
+9 find_gradient_of_scalar_2nd_2d._omp_fn.0
+4 moc_advect_2d._omp_fn.0
+4 create_baroclinic_vorticity_2d._omp_fn.0

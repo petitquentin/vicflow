@@ -6,6 +6,7 @@ as a 20x slowdown. Set VICFLOW_ALLOW_NO_FUSED_KERNEL=1 when that is expected.
 """
 
 import functools
+import gc
 import importlib
 import os
 
@@ -230,15 +231,40 @@ def test_a_failing_or_wrong_kernel_falls_back_with_a_warning(monkeypatch):
         assert not backend.use_fused_kernel
 
 
+def test_triton_kernels_pin_fp_fusion(monkeypatch):
+    """FMA fusion is Triton's default up to 3.9 only: every launch must ask for it."""
+    if default_device().type != "cuda":
+        pytest.skip("Triton runs on CUDA")
+    from vicflow.backends.kernels import triton_advect
+
+    grid = Grid(37, 53, "open", "wall")
+    backend = fused_backend(grid)
+    seen = {}
+    for name in ("_advect_kernel", "_sample_kernel"):
+        kernel = getattr(triton_advect, name)
+
+        def spy(*args, _run=kernel.run, _name=name, **kwargs):
+            seen[_name] = kwargs.get("enable_fp_fusion")
+            return _run(*args, **kwargs)
+
+        monkeypatch.setattr(kernel, "run", spy)
+    w = backend.asarray(np.random.default_rng(9).standard_normal((1, *grid.shape)))
+    u = backend.asarray(np.zeros(grid.shape))
+    p = backend.asarray(np.array([3.25]))
+    triton_advect.advect(w, (u, u), (u, u), (u, u), 0.5, grid.boundaries)
+    triton_advect.sample(w, p, p, grid.boundaries)
+    assert seen == {"_advect_kernel": True, "_sample_kernel": True}
+
+
 def test_simulation_with_and_without_fused_kernel():
     grid = Grid.square(128)
     w = smooth_random_vorticity(128)
     sims = []
     for fused in (False, True):
         sim = Simulation(grid, w, viscosity=1e-4, dt=0.01, time_order=2, backend="torch")
-        require_kernel(sim.backend)
-        sim.backend.use_fused_kernel = fused
-        calls = count_kernel_calls(sim.backend)
+        require_kernel(sim._backend)
+        sim._backend.use_fused_kernel = fused
+        calls = count_kernel_calls(sim._backend)
         sim.run(20)
         assert len(calls) == (20 if fused else 0)
         sims.append(sim)
@@ -293,3 +319,150 @@ def test_a_sampling_kernel_that_returns_nans_falls_back(monkeypatch):
     with pytest.warns(RuntimeWarning, match="nan"):
         backend = TorchBackend(Grid.square(16), "fd2", np.float32, default_device())
     assert not backend.use_fused_kernel and backend._fused_sample is None
+
+
+# Fields of more than 2^31 elements in all: the kernels' 64-bit offsets between fields.
+# Tens of GB of GPU memory, so opt-in: VICFLOW_LARGE_TESTS=1 (skipped too if memory is short).
+LARGE_TESTS = os.environ.get("VICFLOW_LARGE_TESTS") == "1"
+
+
+def kernel_module():
+    name = {"cuda": "triton_advect", "mps": "metal_advect"}.get(default_device().type)
+    if name is None:
+        pytest.skip("no GPU")
+    require_kernel(TorchBackend(Grid.square(16), "fd2", np.float32, default_device()))
+    return importlib.import_module(f"vicflow.backends.kernels.{name}")
+
+
+def require_memory(nbytes):
+    if not LARGE_TESTS:
+        pytest.skip("set VICFLOW_LARGE_TESTS=1 to run (tens of GB of GPU memory)")
+    gc.collect()
+    device = default_device()
+    if device.type == "cuda":
+        index = torch.cuda.current_device() if device.index is None else device.index
+        torch.cuda.empty_cache()
+        free = torch.cuda.mem_get_info(index)[0]
+        # a per-process cap (torch.cuda.set_per_process_memory_fraction) binds first
+        total = torch.cuda.get_device_properties(index).total_memory
+        cap = torch.cuda.get_per_process_memory_fraction(index) * total
+        free = min(free, cap - torch.cuda.memory_reserved(index))
+    else:
+        torch.mps.empty_cache()
+        free = torch.mps.recommended_max_memory() - torch.mps.driver_allocated_memory()
+    if free < 1.1 * nbytes:
+        pytest.skip(f"needs ~{nbytes / 2**30:.0f} GiB of GPU memory, {free / 2**30:.0f} free")
+
+
+def cellular_flow(nx, ny, amplitude, device):
+    """u, v of a cellular flow (one cell per domain), without large temporaries."""
+    x = torch.arange(nx, device=device, dtype=torch.float32) * (2 * np.pi / nx)
+    y = torch.arange(ny, device=device, dtype=torch.float32) * (2 * np.pi / ny)
+    u = torch.cos(x)[:, None] * torch.sin(y)[None, :]
+    v = torch.sin(x)[:, None] * torch.cos(y)[None, :]
+    return u.mul_(amplitude), v.mul_(-amplitude)
+
+
+def scaled_copies(k, shape, device, seed):
+    """k fields: fields 0 and 1 random, field f >= 2 field 1 times scale[f] / scale[1].
+
+    The ratios are powers of two, positive and negative. The kernels are linear in each
+    field and their limiter commutes with a positive or negative factor, so (floats being
+    exact under a power-of-two factor) the output of field f is exactly the ratio times
+    that of field 1, whatever offset field f sits at.
+    """
+    gen = torch.Generator(device).manual_seed(seed)
+    fields = torch.empty((k, *shape), device=device)
+    fields[:2].uniform_(-1, 1, generator=gen)
+    scale = [1.0] + [(-1.0) ** f * 2.0 ** (f - k // 2) for f in range(1, k)]
+    for f in range(2, k):
+        torch.mul(fields[1], scale[f] / scale[1], out=fields[f])
+    return fields, scale
+
+
+def scaling_errors(out, scale, n):
+    """{(field, element offset): max |out[f] - scale[f] / scale[1] out[1]|}, nonzero only."""
+    errors = {}
+    for f in range(2, len(scale)):
+        expected = out[1] * (scale[f] / scale[1])
+        if not torch.equal(out[f], expected):
+            errors[(f, f * n)] = float((out[f] - expected).abs().max())
+        del expected
+    return errors
+
+
+@pytest.mark.parametrize(
+    "k, shape, bounds, beyond",
+    [
+        # vorticity, density, RGB and one more: the last field starts beyond 2^31
+        (6, (20801, 20800), ("wall", "open"), 2**31),
+        # 40 fields, the last one starting beyond 2^32
+        (40, (10500, 10500), ("periodic", "periodic"), 2**32),
+    ],
+    ids=["beyond-2^31", "beyond-2^32"],
+)
+def test_fused_advection_of_more_than_2_31_elements(k, shape, bounds, beyond):
+    """Every field of the stack, wherever it sits, advects exactly as field 1 does."""
+    kernel = kernel_module()
+    nx, ny = shape
+    n = nx * ny
+    assert (k - 1) * n >= beyond and n < 2**31
+    require_memory(4 * (2 * k * n + 4 * n))  # fields, output, u, v, temporaries
+    device = default_device()
+    fields, scale = scaled_copies(k, shape, device, seed=0)
+    vel = cellular_flow(*shape, 3.3, device)  # up to 3.3 cells per unit of s
+    out = kernel.advect(fields, vel, vel, vel, 1.0, bounds, limit_from=1, zero_outside=1)
+    # The last field in absolute terms, on a slab of rows far from the x edges, against
+    # a small launch on that slab (rows within 8 cells of the slab's ends differ: its
+    # x ends are open). Another compiled variant, so Triton may round differently.
+    a, b = nx - 300, nx - 100
+    slab = fields[k - 1 : k, a - 8 : b + 8].contiguous()
+    vslab = tuple(c[a - 8 : b + 8].contiguous() for c in vel)
+    small = kernel.advect(slab, vslab, vslab, vslab, 1.0, ("open", bounds[1]), limit_from=0)
+    last_gap = float((out[k - 1, a:b] - small[0, 8:-8]).abs().max()) / abs(scale[k - 1])
+    # field 1 against the kernel on that field alone, at full size
+    alone = kernel.advect(fields[1:2], vel, vel, vel, 1.0, bounds, limit_from=0)[0]
+    gap = float((out[1] - alone).abs().max())
+    moved = not torch.equal(out[1], fields[1])
+    peak = float(out[1].abs().max())
+    del fields, alone, vel, slab, vslab, small
+    errors = scaling_errors(out, scale, n)
+    del out
+    assert moved and peak > 0.5, "the kernel did not advect anything"
+    assert gap < 1e-5, f"field 1 differs from its advection alone by {gap}"
+    assert last_gap < 1e-5, f"field {k - 1} differs from a small launch by {last_gap} (relative)"
+    assert not errors, f"fields differ from their scaled copy (field, offset): {errors}"
+
+
+@pytest.mark.parametrize(
+    "k, shape, m, beyond",
+    [
+        (6, (20801, 20800), 100_000, 2**31),  # fields beyond 2^31
+        (5, (64, 48), 2**31 // 4 + 4097, 2**31),  # the output beyond 2^31
+    ],
+    ids=["fields-beyond-2^31", "output-beyond-2^31"],
+)
+def test_fused_sampling_of_more_than_2_31_elements(k, shape, m, beyond):
+    kernel = kernel_module()
+    n = shape[0] * shape[1]
+    assert (k - 1) * max(n, m) >= beyond and n < 2**31
+    require_memory(4 * (k * n + 2 * m + k * m + 2 * m))  # fields, px, py, output, temporaries
+    device = default_device()
+    fields, scale = scaled_copies(k, shape, device, seed=1)
+    gen = torch.Generator(device).manual_seed(2)
+    # positions inside and up to 3 cells beyond every edge
+    px = torch.empty(m, device=device).uniform_(-3, shape[0] + 3, generator=gen)
+    py = torch.empty(m, device=device).uniform_(-3, shape[1] + 3, generator=gen)
+    bounds = ("open", "wall")
+    out = kernel.sample(fields, px, py, bounds)
+    # the last field's last particles in absolute terms, against a small launch
+    tail = slice(m - 100_000, m)
+    small = kernel.sample(fields[k - 1 : k], px[tail], py[tail], bounds)[0]
+    last_gap = float((out[k - 1, tail] - small).abs().max()) / abs(scale[k - 1])
+    peak = float(out[1].abs().max())
+    del fields, px, py, small
+    errors = scaling_errors(out, scale, m)
+    del out
+    assert peak > 0.5, "the kernel did not sample anything"
+    assert last_gap < 1e-5, f"field {k - 1} differs from a small launch by {last_gap} (relative)"
+    assert not errors, f"fields differ from their scaled copy (field, offset): {errors}"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import operator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -48,6 +49,14 @@ class Grid:
     y_boundary: Boundary = "periodic"
 
     def __post_init__(self) -> None:
+        for name in ("nx", "ny"):
+            n = getattr(self, name)
+            if isinstance(n, bool):
+                raise TypeError(f"{name} must be an integer number of cells, got {n!r}")
+            try:
+                object.__setattr__(self, name, operator.index(n))  # a NumPy integer: an int
+            except TypeError:
+                raise TypeError(f"{name} must be an integer number of cells, got {n!r}") from None
         if self.nx < 4 or self.ny < 4:
             raise ValueError(f"grid must have at least 4 cells per side, got {self.nx}x{self.ny}")
         for b in (self.x_boundary, self.y_boundary):
@@ -56,11 +65,12 @@ class Grid:
 
     @classmethod
     def square(cls, n: int, boundary: Boundary = "periodic") -> Grid:
+        """A grid of ``n`` by ``n`` cells with the same boundary type on both axes."""
         return cls(n, n, boundary, boundary)
 
     @property
     def walls(self) -> tuple[bool, bool]:
-        """Whether the x and y axes are bounded by walls."""
+        """Whether the x and y axes are bounded by walls (fixed, no-slip)."""
         return (self.x_boundary == "wall", self.y_boundary == "wall")
 
     @property

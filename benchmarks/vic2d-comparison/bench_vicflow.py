@@ -29,7 +29,7 @@ sim = Simulation(
     viscosity=1e-8,
     dt=50 / n,
     density=rho,
-    diffusivity=1e-8,
+    density_diffusivity=1e-8,
     color=color,
     color_diffusivity=1e-8,
     buoyancy=1.0,
@@ -57,9 +57,7 @@ out = {
     "step_s_first": times[0],
     "max_speed": sim.max_speed(),
     "threads": torch.get_num_threads(),
-    "fused_kernel": getattr(sim.backend, "fused_kernel_name", None)
-    if sim.backend.use_fused_kernel
-    else None,
+    "fused_kernel": sim.fused_kernel,
     # ru_maxrss is in KiB on Linux, in bytes on macOS
     "rss_gib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     / (2**30 if sys.platform == "darwin" else 2**20),

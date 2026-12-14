@@ -6,20 +6,22 @@ import json
 import math
 import os
 import shutil
+import sys
 import uuid
 import warnings
 import zipfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, Protocol
 
 import numpy as np
 
+from ._types import Array, ArrayLike, DTypeLike
 from .backends import BackendName, get_backend
 from .grid import Grid
 from .obstacles import check_obstacle
 from .particles import Particles
-from .poisson import Scheme
+from .poisson import Scheme as PoissonScheme
 from .walls import apply_no_slip, set_wall_vorticity, vic2d_mean
 
 Limiter = Literal["none", "scalars", "all"]
@@ -37,12 +39,23 @@ SHORT_STEP = 0.25
 MAX_EXTRAPOLATION = 4.0
 # run_until ends without stepping when less than this fraction of a step remains
 LEFTOVER = 1e-9
+# With a fixed dt (no courant), a flow moving more than this many cells per step
+# draws a warning: such steps can make a run gain energy and blow up, NaN-free
+# (a Rayleigh-Taylor run did from about 4; vic2d does the same).
+LONG_STEP_CELLS = 4.0
 # the momentum an obstacle removes is summed on the device, and added to a
 # float64 total on the host every this many steps (one read back each time)
 IMPULSE_FOLD = 64
 
 
-# save files: an npz archive whose "header" entry is a JSON string
+# Save files: an npz archive whose "header" entry is a JSON string. Policy
+# (public, see docs/guide/saving.md): a file is written in the oldest format
+# that holds it; within a format version, "grid" and "parameters" are read
+# strictly (unknown or missing keys are errors) while "state" and
+# "saved_from" may gain keys that older readers ignore; anything else that a
+# reader must understand needs a new FILE_VERSION. Parameter names are those
+# of the version that defined the format ("diffusivity" for
+# density_diffusivity), never renamed in files.
 FILE_FORMAT = "vicflow.Simulation"
 # Format 2 adds the obstacle array, open boundaries and particles to format 1.
 # A file is written in format 1 when it has none of them, so that older
@@ -116,18 +129,52 @@ def _parameters_v1(params: dict, path) -> dict:
     kwargs = dict(params)
     kwargs["gravity"] = tuple(params["gravity"])
     kwargs["freestream"] = tuple(params["freestream"])
+    if "diffusivity" in kwargs:  # renamed density_diffusivity in 1.0; files keep the old key
+        kwargs["density_diffusivity"] = kwargs.pop("diffusivity")
     return kwargs
+
+
+class Source(Protocol):
+    """What :attr:`Simulation.sources` holds: any callable ``source(sim, dt)``.
+
+    At the start of each step, every source is called with the simulation
+    (its fields and time are those of the start of the step) and the length
+    ``dt`` of the step. It returns the change it makes to the fields over
+    that step: a mapping with any of the keys ``"vorticity"``, ``"density"``
+    and ``"color"``, whose values are arrays of the field's shape or that
+    broadcast to it (a ``(nx, ny)`` array adds the same to every color
+    channel; a number adds a constant), or None for no change; or None when
+    it does nothing this step. Every source sees the same state, and their
+    changes add up. They enter the step with the buoyancy, before diffusion
+    and advection: the velocity is solved once per step, and a source acts on
+    the flow from the next step on (first order in time).
+
+    A source with a true ``impulsive`` attribute makes its vorticity change
+    at once rather than at a rate (a jump in time): the next step does not
+    extrapolate the velocity across it (``time_order=2``).
+
+    The values may be NumPy arrays or arrays of the simulation
+    (:meth:`Simulation.asarray`); NumPy arrays are copied to the device at
+    every step. Sources are code: :meth:`Simulation.save` does not save them
+    (only their ``repr``, as a record); pass them again to
+    :meth:`Simulation.load`. :mod:`vicflow.sources` has ready-made ones.
+    """
+
+    def __call__(self, sim: Simulation, dt: float, /) -> Mapping[str, Any] | None: ...
 
 
 class SimulationDiverged(FloatingPointError):
     """The simulation blew up: some of its fields are no longer finite.
 
     ``step`` and ``time`` are where it was found, ``fields`` the names of
-    the fields with NaNs or infinities, and ``last_finite_step`` the last
-    step at which every field was checked finite (``None`` if none was).
-    ``reason`` replaces "not finite" in the message when the fields are
-    finite but the run has blown up all the same (a speed whose square
-    overflows).
+    the fields with NaNs or infinities (``"vorticity"``, ``"density"``,
+    ``"color"``, ``"obstacle"``, ``"u"``, ``"v"``, ``"particle_position"``,
+    ``"particle_velocity"``, ``"particle_feedback"``), and
+    ``last_finite_step`` the last step at which every field was checked
+    finite (None if none was). ``reason`` replaces "not finite" in the
+    message when the fields are finite but the run has blown up all the same
+    (a speed whose square overflows). ``advice`` replaces the default advice
+    at the end of the message.
     """
 
     def __init__(
@@ -137,20 +184,25 @@ class SimulationDiverged(FloatingPointError):
         fields: list[str],
         last_finite_step: int | None,
         reason: str | None = None,
+        advice: str | None = None,
     ) -> None:
         self.step, self.time, self.fields = step, time, fields
         self.last_finite_step = last_finite_step
         self.reason = reason
+        self.advice = advice
         since = "" if last_finite_step is None else f", still finite at step {last_finite_step}"
         what = reason or f"{', '.join(fields)} not finite"
+        if advice is None:
+            advice = (
+                "A smaller dt, courant=..., time_order=2 or more viscosity usually help; "
+                "resume from a file saved before it."
+            )
         super().__init__(
-            f"the simulation blew up: {what} at step {step} "
-            f"(t = {time:g}{since}). A smaller dt, courant=..., time_order=2 or more "
-            "viscosity usually help; resume from a file saved before it."
+            f"the simulation blew up: {what} at step {step} (t = {time:g}{since}). {advice}"
         )
 
     def __reduce__(self):  # picklable, e.g. raised in a multiprocessing worker
-        args = (self.step, self.time, self.fields, self.last_finite_step, self.reason)
+        args = (self.step, self.time, self.fields, self.last_finite_step, self.reason, self.advice)
         return (type(self), args)
 
 
@@ -241,6 +293,88 @@ def _numpy(a) -> np.ndarray:
     return np.asarray(a)
 
 
+def _caller_level() -> int:
+    """The ``stacklevel`` of the first caller outside vicflow, for the caller of this."""
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame, level = sys._getframe(1), 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def _check_real(name: str, a) -> None:
+    """Raise a TypeError unless ``a`` holds real numbers (complex would be truncated)."""
+    if hasattr(a, "is_complex"):  # a torch tensor
+        bad = a.is_complex()
+    else:
+        bad = np.asarray(a).dtype.kind not in "biuf"
+    if bad:
+        raise TypeError(f"{name} must hold real numbers, got dtype {getattr(a, 'dtype', None)}")
+
+
+def _check_finite(fields: dict, backend) -> None:
+    """Raise a ValueError if one of the backend arrays has NaNs or infinities."""
+    if not fields:
+        return
+    finite = backend.all_finite(list(fields.values()))
+    bad = [name for name, ok in zip(fields, finite, strict=True) if not ok]
+    if bad:
+        raise ValueError(
+            f"{' and '.join(bad)} {'has' if len(bad) == 1 else 'have'} NaNs or infinities"
+        )
+
+
+def _finite(name: str, x) -> float:
+    if isinstance(x, bool):
+        raise TypeError(f"{name} must be a number, got {x!r}")
+    x = float(x)
+    if not math.isfinite(x):
+        raise ValueError(f"{name} must be finite, got {x!r}")
+    return x
+
+
+def _positive(name: str, x) -> float:
+    x = _finite(name, x)
+    if not x > 0:
+        raise ValueError(f"{name} must be positive, got {x!r}")
+    return x
+
+
+def _non_negative(name: str, x) -> float:
+    x = _finite(name, x)
+    if x < 0:
+        raise ValueError(f"{name} must not be negative, got {x!r}")
+    return x
+
+
+def _pair(name: str, value) -> tuple[float, float]:
+    try:
+        x, y = value
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a pair of numbers (x, y), got {value!r}") from None
+    return (_finite(name, x), _finite(name, y))
+
+
+def _check_freestream(value, grid: Grid) -> tuple[float, float]:
+    freestream = _pair("freestream", value)
+    for axis, wall in enumerate(grid.walls):
+        if wall and freestream[axis] != 0:
+            raise ValueError(f"freestream {freestream} goes through the walls of axis {axis}")
+    return freestream
+
+
+def _read_only(a):
+    """A read-only view of a NumPy array (torch tensors are returned as they are)."""
+    if isinstance(a, np.ndarray):
+        a = a.view()
+        a.flags.writeable = False
+    return a
+
+
+def _dtype_name(dtype) -> str:
+    return str(dtype).removeprefix("torch.")
+
+
 class Simulation:
     """2D incompressible flow in vorticity form, periodic, between walls or open.
 
@@ -303,14 +437,15 @@ class Simulation:
     match vic2d.
 
     A ``density`` field (optional) is carried by the flow, diffuses with
-    ``diffusivity`` and creates vorticity through buoyancy (Boussinesq):
+    ``density_diffusivity`` and creates vorticity through buoyancy (Boussinesq):
     ``d(omega)/dt += buoyancy * (g_y d(rho)/dx - g_x d(rho)/dy)``. With the
     default ``gravity = (0, -1)``, positive density is heavy and sinks.
     vic2d uses the same formula with gravity ``(0, 1)`` by default, so its
     positive ``-t`` scalar rises (a temperature): pass ``gravity=(0, 1)`` to
-    reproduce a vic2d run. ``diffusivity`` defaults to the viscosity (Prandtl
-    number 1), where vic2d's ``-td`` defaults to 1e-3. Like vic2d's, the wall
-    diffusion stencil does not conserve the density exactly.
+    reproduce a vic2d run. ``density_diffusivity`` defaults to the viscosity (Prandtl
+    number 1), where vic2d's ``-td`` defaults to 1e-3. At walls the density
+    and the color diffuse with a mirror image beyond the wall: no flux, and
+    no value out of range (vic2d's one-sided stencil has neither property).
 
     A ``color`` field (optional), of shape ``(channels, nx, ny)``, is a stack
     of passive scalars: carried by the flow and diffused with
@@ -318,7 +453,7 @@ class Simulation:
     image (see ``vicflow.image`` to read and write PNGs), but any number
     works, e.g. one channel per dye. Each channel is treated exactly like the
     density, in the same advection pass. ``color_diffusivity`` defaults to
-    the viscosity, like ``diffusivity``; vic2d's ``-cd`` defaults to 1e-3.
+    the viscosity, like ``density_diffusivity``; vic2d's ``-cd`` defaults to 1e-3.
 
     ``limiter`` clips the M4' interpolation of the advection to the range of
     the nearest 4 nodes (see ``vicflow.advect``), which removes the over- and
@@ -326,16 +461,18 @@ class Simulation:
     and the color (sharp interfaces stay within their initial range, without
     grid-scale ripples) and leaves the vorticity alone; ``"all"`` limits the vorticity
     too, at the price of extra numerical dissipation. ``"scalars"`` is the
-    default; vic2d has no limiter (``"none"``). With walls and a nonzero diffusivity, vic2d's
-    wall diffusion stencil is not monotone either and can still push the
-    density slightly out of its range on the walls (by 2 % over 3000 steps
-    of a 512 x 256 Rayleigh-Taylor run, against a factor 9 without limiter).
+    default; vic2d has no limiter (``"none"``).
 
     ``backend`` chooses where the computation runs: ``"numpy"`` (reference,
     CPU, float64 by default) or ``"torch"`` (CUDA, Apple MPS or CPU, picked
     automatically unless ``device`` is given; float32 by default). The fields
     ``vorticity``, ``u``, ``v``, ``density`` and ``color`` are arrays of that
-    backend; use ``to_numpy`` to get NumPy copies.
+    backend; use :meth:`to_numpy` to get NumPy copies, and :meth:`asarray` to
+    turn an array into one of the simulation's. On a GPU the advection runs in
+    a fused kernel when one is available (:attr:`fused_kernel`);
+    ``fused_kernel=False`` runs it as plain PyTorch operations (the reference,
+    and slower). ``backend``, ``device`` and ``dtype`` are also read-only
+    attributes.
 
     ``dt`` is the time step. With ``courant``, it becomes the largest one:
     each step is shortened so that the fastest fluid moves at most
@@ -343,8 +480,12 @@ class Simulation:
     extrapolated linearly in time to the end of the step from its rate of
     change over the previous step, so an accelerating flow is caught one step
     early, and the step grows by at most a factor 1.4 from one step to the
-    next. The advection is stable at any step; ``courant`` bounds
-    its error, and order 1 needs a smaller value than order 2 next to walls.
+    next. The advection of a given velocity is stable at any step, but the
+    flow as a whole is not: when the fluid moves more than about 4 cells per
+    step, a run can gain energy and blow up while its fields stay finite
+    (vic2d's too). ``courant=3`` or less avoids it, for flows that speed up
+    such as Rayleigh-Taylor; order 1 needs a smaller value than order 2 next
+    to walls.
     vic2d's ``-constcn`` uses the same units (cells per step) with a
     different rule (a running average of the speed over a few steps), so
     its time steps are not reproduced exactly. ``last_dt`` is the step the
@@ -383,60 +524,84 @@ class Simulation:
     it off), the fields are checked for NaNs and infinities, which raises
     :class:`SimulationDiverged` instead of carrying on with a broken flow.
     Each check reads one value back from the device. With ``courant``, the
-    maximum speed read at every step catches a blow-up at once.
+    maximum speed read at every step catches a blow-up at once. With a fixed
+    ``dt``, the checks also warn (once) when the fastest fluid moves more
+    than 4 cells per step, the start of the instability above.
 
     ``save(path)`` writes the whole state to a file and
     ``Simulation.load(path)`` resumes from it: on the same backend, device
     and dtype, ``run(n)`` after a load gives the same result, bit for bit,
     as running on without saving.
 
-    ``vorticity``, ``density`` and ``color`` can be replaced between steps
-    (``sim.vorticity = w``): the new field is checked, copied, and the
-    velocity is recomputed from it. Changing them in place
+    ``vorticity``, ``density``, ``color`` and ``obstacle`` can be replaced
+    between steps (``sim.vorticity = w``): the new field is checked, copied,
+    and the velocity is recomputed from it. Changing them in place
     (``sim.vorticity[...] += ...``) does not update the velocity; assign
-    the whole field instead. ``u`` and ``v`` are read-only.
+    the whole field instead. ``u`` and ``v`` are read-only. An array read
+    from the simulation is not changed by the steps that follow (each step
+    makes new arrays), so it can be kept as a snapshot.
+
+    These parameters may also change between steps, as attributes:
+    ``dt``, ``courant``, ``viscosity``, ``density_diffusivity``,
+    ``color_diffusivity``, ``buoyancy``, ``gravity``, ``freestream``,
+    ``sources`` and ``check_finite_every``; each assignment is checked like
+    the constructor's argument. The others (``grid``, ``poisson``,
+    ``time_order``, ``limiter``, ``vic2d_mean_flow``, ``backend``,
+    ``device``, ``dtype``, ``fused_kernel``) are read-only, as are
+    ``time``, ``step_count`` and ``last_dt``.
     """
 
     def __init__(
         self,
         grid: Grid,
-        vorticity: np.ndarray,
+        vorticity: ArrayLike,
         *,
         viscosity: float,
         dt: float,
-        density: np.ndarray | None = None,
-        diffusivity: float | None = None,
-        color: np.ndarray | None = None,
+        density: ArrayLike | None = None,
+        density_diffusivity: float | None = None,
+        color: ArrayLike | None = None,
         color_diffusivity: float | None = None,
-        buoyancy: float = 1.0,
-        gravity: tuple[float, float] = (0.0, -1.0),
+        buoyancy: float | None = None,
+        gravity: tuple[float, float] | None = None,
         freestream: tuple[float, float] = (0.0, 0.0),
-        poisson: Scheme = "fd2",
+        poisson: PoissonScheme = "fd2",
         time_order: Literal[1, 2] = 2,
         backend: BackendName = "numpy",
         device: str | None = None,
-        dtype: np.dtype | type | None = None,
+        dtype: DTypeLike | None = None,
+        fused_kernel: bool = True,
         vic2d_mean_flow: bool = False,
         limiter: Limiter = "scalars",
         courant: float | None = None,
         check_finite_every: int | None = 100,
-        sources: Sequence[Callable] = (),
-        obstacle: np.ndarray | None = None,
+        sources: Iterable[Source] = (),
+        obstacle: ArrayLike | None = None,
         particles: Particles | None = None,
     ) -> None:
-        if np.shape(vorticity) != grid.shape:
-            raise ValueError(f"vorticity has shape {np.shape(vorticity)}, grid is {grid.shape}")
-        if density is not None and np.shape(density) != grid.shape:
-            raise ValueError(f"density has shape {np.shape(density)}, grid is {grid.shape}")
-        if density is None and (diffusivity is not None or buoyancy != 1.0):
-            raise ValueError("diffusivity and buoyancy need a density field")
-        if density is None and particles is None and tuple(gravity) != (0.0, -1.0):
+        if not isinstance(grid, Grid):
+            raise TypeError(f"grid must be a vicflow.Grid, got {grid!r}")
+        for name, field in (
+            ("vorticity", vorticity),
+            ("density", density),
+            ("color", color),
+            ("obstacle", obstacle),
+        ):
+            if field is not None:
+                _check_real(name, field)
+        if _shape(vorticity) != grid.shape:
+            raise ValueError(f"vorticity has shape {_shape(vorticity)}, grid is {grid.shape}")
+        if density is not None and _shape(density) != grid.shape:
+            raise ValueError(f"density has shape {_shape(density)}, grid is {grid.shape}")
+        if density is None and (density_diffusivity is not None or buoyancy is not None):
+            raise ValueError("density_diffusivity and buoyancy need a density field")
+        if density is None and particles is None and gravity is not None:
             raise ValueError("gravity needs a density field or particles (their settling)")
         if color is not None and (
-            np.ndim(color) != 3 or np.shape(color)[1:] != grid.shape or len(color) == 0
+            len(_shape(color)) != 3 or _shape(color)[1:] != grid.shape or _shape(color)[0] == 0
         ):
             raise ValueError(
-                f"color has shape {np.shape(color)}, expected (channels, *{grid.shape}); "
+                f"color has shape {_shape(color)}, expected (channels, *{grid.shape}); "
                 "add a leading axis for a single channel: color[None]"
             )
         if color is None and color_diffusivity is not None:
@@ -445,62 +610,62 @@ class Simulation:
             check_obstacle(_numpy(obstacle), grid.shape)
         if limiter not in LIMIT_FROM:
             raise ValueError(f"limiter must be one of {tuple(LIMIT_FROM)}, got {limiter!r}")
-        if not dt > 0:
-            raise ValueError(f"dt must be positive, got {dt!r}")
-        if courant is not None and not courant > 0:
-            raise ValueError(f"courant must be positive, got {courant!r}")
-        if check_finite_every is not None and (
-            isinstance(check_finite_every, bool)
-            or not isinstance(check_finite_every, (int, np.integer))
-            or check_finite_every < 0
-        ):
-            raise ValueError(
-                f"check_finite_every must be a number of steps or None, got {check_finite_every!r}"
-            )
-        if time_order not in (1, 2):
+        if time_order not in (1, 2) or isinstance(time_order, bool):
             raise ValueError(f"time_order must be 1 or 2, got {time_order!r}")
-        for axis, wall in enumerate(grid.walls):
-            if wall and freestream[axis] != 0:
-                raise ValueError(f"freestream {freestream} goes through the walls of axis {axis}")
+        if not isinstance(fused_kernel, bool):
+            raise TypeError(f"fused_kernel must be True or False, got {fused_kernel!r}")
         if vic2d_mean_flow and any(grid.open):
             raise ValueError("vic2d_mean_flow needs periodic or walled axes, not open ones")
-        self.grid = grid
-        self.viscosity = float(viscosity)
-        self.dt = float(dt)
-        self.courant = None if courant is None else float(courant)
-        self.freestream = (float(freestream[0]), float(freestream[1]))
-        self.time_order = time_order
-        self.vic2d_mean_flow = bool(vic2d_mean_flow)
-        self.limiter = limiter
-        self.poisson = poisson
-        self.sources = list(sources)
-        self.check_finite_every = int(check_finite_every or 0) or None
-        self.backend = get_backend(backend, grid, poisson, dtype, device)
-        self._vorticity = self.backend.asarray(vorticity)
-        self._density = None if density is None else self.backend.asarray(density)
-        self.diffusivity = self.viscosity if diffusivity is None else float(diffusivity)
-        self._color = None if color is None else self.backend.asarray(color)
-        self.color_diffusivity = (
-            self.viscosity if color_diffusivity is None else float(color_diffusivity)
-        )
-        self.buoyancy = float(buoyancy)
-        self.gravity = (float(gravity[0]), float(gravity[1]))
-        self._obstacle = None if obstacle is None else self.backend.asarray(obstacle)
+        self._grid = grid
+        self._poisson: PoissonScheme = poisson
+        self._time_order = int(time_order)
+        self._vic2d_mean_flow = bool(vic2d_mean_flow)
+        self._limiter: Limiter = limiter
+        # the parameters that may change between steps, checked by their setters
+        self.viscosity = viscosity
+        self.dt = dt
+        self.courant = courant
+        self.check_finite_every = check_finite_every
+        self.sources = sources
+        self._freestream = _check_freestream(freestream, grid)
+        # duck-typed, internal: NumpyBackend or TorchBackend
+        self._backend: Any = get_backend(backend, grid, poisson, dtype, device)
+        if not fused_kernel and hasattr(self._backend, "use_fused_kernel"):
+            self._backend.use_fused_kernel = False
+        b = self._backend
+        self._vorticity = b.asarray(vorticity)
+        self._density = None if density is None else b.asarray(density)
+        self._color = None if color is None else b.asarray(color)
+        self._obstacle = None if obstacle is None else b.asarray(obstacle)
+        initial = {"vorticity": self._vorticity, "density": self._density, "color": self._color}
+        _check_finite({k: a for k, a in initial.items() if a is not None}, b)
+        self._density_diffusivity = self._color_diffusivity = self.viscosity
+        self._buoyancy = 1.0
+        self._gravity = (0.0, -1.0)
+        if density_diffusivity is not None:
+            self.density_diffusivity = density_diffusivity
+        if color_diffusivity is not None:
+            self.color_diffusivity = color_diffusivity
+        if buoyancy is not None:
+            self.buoyancy = buoyancy
         # the velocity the obstacle removed at the last solve (chi u, chi v)
-        self._u_solid = self._v_solid = None
+        self._u_solid: Any = None
+        self._v_solid: Any = None
         self._particles = None
         # the vorticity the particles' drag made over the last step, added at
         # the start of the next one
         self._feedback = None
         if particles is not None:
             self._attach_particles(particles)
+        if gravity is not None:
+            self.gravity = gravity
         # the sum of chi u, chi v the obstacle took out since time 0 (times h^2:
         # the impulse): a float64 total, plus a partial sum on the device
         self._impulse = [0.0, 0.0]
         self._impulse_partial = None
-        self.time = 0.0
-        self.step_count = 0
-        self.last_dt: float | None = None
+        self._time = 0.0
+        self._step_count = 0
+        self._last_dt: float | None = None
         # Reference state of the time extrapolations: the velocity (with
         # time_order=2) and its maximum (with courant) at the start of the
         # last step that was not short, and the time elapsed since then.
@@ -510,19 +675,233 @@ class Simulation:
         self._prev_span: float | None = None
         # the last step the adaptive rule chose, for its growth limit
         self._planned_dt: float | None = None
+        self._warned_long_steps = False
         # the last step at which every field was checked finite
         self._last_finite_step: int | None = None
         self._update_velocity()
 
+    def __repr__(self) -> str:
+        g = self._grid
+        fields = ", ".join(self._fields())
+        return (
+            f"<Simulation {g.nx}x{g.ny} {g.x_boundary}/{g.y_boundary}, {fields}, "
+            f"t={self._time:g} after {self._step_count} steps, "
+            f"{self.backend} on {self.device} in {_dtype_name(self.dtype)}>"
+        )
+
+    # --- what the simulation was built with (read-only) ---
+
     @property
-    def vorticity(self):
+    def grid(self) -> Grid:
+        """The grid (read-only)."""
+        return self._grid
+
+    @property
+    def poisson(self) -> PoissonScheme:
+        """The Poisson scheme, ``"fd2"`` or ``"spectral"`` (read-only)."""
+        return self._poisson
+
+    @property
+    def time_order(self) -> Literal[1, 2]:
+        """The order in time of the advection backtrace, 1 or 2 (read-only)."""
+        return 2 if self._time_order == 2 else 1
+
+    @property
+    def limiter(self) -> Limiter:
+        """Which advected fields the limiter clips (read-only)."""
+        return self._limiter
+
+    @property
+    def vic2d_mean_flow(self) -> bool:
+        """Whether the mean velocity follows vic2d's rule (read-only)."""
+        return self._vic2d_mean_flow
+
+    @property
+    def backend(self) -> BackendName:
+        """``"numpy"`` or ``"torch"``: where the computation runs (read-only)."""
+        return self._backend.name
+
+    @property
+    def device(self) -> str:
+        """The device the arrays live on: ``"cpu"``, ``"cuda:0"``, ``"mps"``... (read-only)."""
+        return str(self._backend.device)
+
+    @property
+    def dtype(self) -> Any:
+        """The dtype of the arrays: a NumPy dtype, or a torch dtype (read-only)."""
+        return self._backend.dtype
+
+    @property
+    def fused_kernel(self) -> str | None:
+        """The fused GPU kernel the advection runs in, ``"triton"`` or ``"metal"``, or None.
+
+        None on the NumPy backend, on the CPU, when no kernel could be built
+        (a warning says why), or with ``Simulation(fused_kernel=False)``: the
+        advection then runs as plain PyTorch operations (read-only).
+        """
+        if not getattr(self._backend, "use_fused_kernel", False):
+            return None
+        return getattr(self._backend, "fused_kernel_name", None)
+
+    # --- where the run is (read-only) ---
+
+    @property
+    def time(self) -> float:
+        """The simulated time (read-only)."""
+        return self._time
+
+    @property
+    def step_count(self) -> int:
+        """The number of steps taken since time 0, across saves and loads (read-only)."""
+        return self._step_count
+
+    @property
+    def last_dt(self) -> float | None:
+        """The length of the last step, or None before the first one (read-only)."""
+        return self._last_dt
+
+    # --- parameters that may change between steps ---
+
+    @property
+    def dt(self) -> float:
+        """The time step; with ``courant``, the largest one. May change between steps."""
+        return self._dt
+
+    @dt.setter
+    def dt(self, value: float) -> None:
+        self._dt = _positive("dt", value)
+
+    @property
+    def courant(self) -> float | None:
+        """The largest number of cells the fluid moves per step, or None for a fixed step.
+
+        May change between steps.
+        """
+        return self._courant
+
+    @courant.setter
+    def courant(self, value: float | None) -> None:
+        self._courant = None if value is None else _positive("courant", value)
+
+    @property
+    def viscosity(self) -> float:
+        """The kinematic viscosity. May change between steps."""
+        return self._viscosity
+
+    @viscosity.setter
+    def viscosity(self, value: float) -> None:
+        self._viscosity = _non_negative("viscosity", value)
+
+    @property
+    def density_diffusivity(self) -> float:
+        """The diffusivity of the density (the viscosity by default). May change between steps."""
+        return self._density_diffusivity
+
+    @density_diffusivity.setter
+    def density_diffusivity(self, value: float) -> None:
+        if self._density is None:
+            raise ValueError("this simulation has no density: pass one to Simulation()")
+        self._density_diffusivity = _non_negative("density_diffusivity", value)
+
+    @property
+    def color_diffusivity(self) -> float:
+        """The diffusivity of the color (by default, the viscosity). May change between steps."""
+        return self._color_diffusivity
+
+    @color_diffusivity.setter
+    def color_diffusivity(self, value: float) -> None:
+        if self._color is None:
+            raise ValueError("this simulation has no color: pass one to Simulation()")
+        self._color_diffusivity = _non_negative("color_diffusivity", value)
+
+    @property
+    def buoyancy(self) -> float:
+        """How much vorticity the density creates (1 by default). May change between steps."""
+        return self._buoyancy
+
+    @buoyancy.setter
+    def buoyancy(self, value: float) -> None:
+        if self._density is None:
+            raise ValueError("this simulation has no density: pass one to Simulation()")
+        self._buoyancy = _finite("buoyancy", value)
+
+    @property
+    def gravity(self) -> tuple[float, float]:
+        """The gravity vector, ``(0, -1)`` by default. May change between steps.
+
+        The density's buoyancy scales with its length; the particles settle
+        along its direction only.
+        """
+        return self._gravity
+
+    @gravity.setter
+    def gravity(self, value: tuple[float, float]) -> None:
+        if self._density is None and self._particles is None:
+            raise ValueError("gravity needs a density field or particles (their settling)")
+        self._gravity = _pair("gravity", value)
+
+    @property
+    def freestream(self) -> tuple[float, float]:
+        """The uniform velocity added to the flow, ``(0, 0)`` by default.
+
+        May change between steps: the velocity is recomputed at once, and the
+        next step does not extrapolate it in time across the change. Its
+        component across walls must be zero.
+        """
+        return self._freestream
+
+    @freestream.setter
+    def freestream(self, value: tuple[float, float]) -> None:
+        self._freestream = _check_freestream(value, self._grid)
+        self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
+        self._update_velocity()
+
+    @property
+    def sources(self) -> list[Source]:
+        """The sources, a list that can change between steps (see :class:`Source`)."""
+        return self._sources
+
+    @sources.setter
+    def sources(self, value: Iterable[Source]) -> None:
+        sources = list(value)
+        for source in sources:
+            if not callable(source):
+                raise TypeError(f"a source must be callable as source(sim, dt), got {source!r}")
+        self._sources = sources
+
+    @property
+    def check_finite_every(self) -> int | None:
+        """How often, in steps, the fields are checked for NaNs, or None. May change."""
+        return self._check_finite_every
+
+    @check_finite_every.setter
+    def check_finite_every(self, value: int | None) -> None:
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0
+        ):
+            raise ValueError(f"check_finite_every must be a number of steps or None, got {value!r}")
+        self._check_finite_every = int(value or 0) or None
+
+    # --- the fields ---
+
+    @property
+    def vorticity(self) -> Array:
+        """The vorticity at the nodes, ``grid.shape``.
+
+        Assigning a new field (``sim.vorticity = w``) checks and copies it, and
+        recomputes the velocity; changing it in place does not update the
+        velocity. The array is not changed by later steps.
+        """
         return self._vorticity
 
     @vorticity.setter
-    def vorticity(self, value) -> None:
-        if _shape(value) != self.grid.shape:
-            raise ValueError(f"vorticity has shape {_shape(value)}, grid is {self.grid.shape}")
-        self._vorticity = self.backend.asarray(value)
+    def vorticity(self, value: ArrayLike) -> None:
+        _check_real("vorticity", value)
+        if _shape(value) != self._grid.shape:
+            raise ValueError(f"vorticity has shape {_shape(value)}, grid is {self._grid.shape}")
+        w = self._backend.asarray(value)
+        _check_finite({"vorticity": w}, self._backend)
+        self._vorticity = w
         # the velocity of the previous step no longer belongs to this flow, nor
         # the particles' drag over it
         self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
@@ -530,42 +909,64 @@ class Simulation:
         self._update_velocity()
 
     @property
-    def density(self):
+    def density(self) -> Array | None:
+        """The density at the nodes, ``grid.shape``, or None.
+
+        Can be replaced between steps (``sim.density = rho``), not added or
+        removed: pass a density to the constructor to have one.
+        """
         return self._density
 
     @density.setter
-    def density(self, value) -> None:
+    def density(self, value: ArrayLike) -> None:
         if self._density is None:
             raise ValueError("this simulation has no density: pass one to Simulation()")
-        if _shape(value) != self.grid.shape:
-            raise ValueError(f"density has shape {_shape(value)}, grid is {self.grid.shape}")
-        self._density = self.backend.asarray(value)
+        _check_real("density", value)
+        if _shape(value) != self._grid.shape:
+            raise ValueError(f"density has shape {_shape(value)}, grid is {self._grid.shape}")
+        rho = self._backend.asarray(value)
+        _check_finite({"density": rho}, self._backend)
+        self._density = rho
 
     @property
-    def color(self):
+    def color(self) -> Array | None:
+        """The color, ``(channels, *grid.shape)``, or None.
+
+        Can be replaced between steps with the same number of channels, not
+        added or removed: pass a color to the constructor to have one.
+        """
         return self._color
 
     @color.setter
-    def color(self, value) -> None:
+    def color(self, value: ArrayLike) -> None:
         if self._color is None:
             raise ValueError("this simulation has no color: pass one to Simulation()")
+        _check_real("color", value)
         if _shape(value) != tuple(self._color.shape):
             raise ValueError(
                 f"color has shape {_shape(value)}, expected {tuple(self._color.shape)}"
             )
-        self._color = self.backend.asarray(value)
+        color = self._backend.asarray(value)
+        _check_finite({"color": color}, self._backend)
+        self._color = color
 
     @property
-    def obstacle(self):
-        """The solid fraction of each node (1: solid, 0: fluid), or None."""
+    def obstacle(self) -> Array | None:
+        """The solid fraction of each node (1: solid, 0: fluid), or None.
+
+        Can be replaced between steps to move the solid (the velocity is
+        recomputed, and the next step does not extrapolate it in time), not
+        added or removed: pass an obstacle to the constructor to have one.
+        """
         return self._obstacle
 
     @obstacle.setter
-    def obstacle(self, value) -> None:
+    def obstacle(self, value: ArrayLike) -> None:
         if self._obstacle is None:
             raise ValueError("this simulation has no obstacle: pass one to Simulation()")
-        check_obstacle(_numpy(value), self.grid.shape)
-        self._obstacle = self.backend.asarray(value)
+        _check_real("obstacle", value)
+        check_obstacle(_numpy(value), self._grid.shape)
+        self._obstacle = self._backend.asarray(value)
         # the velocity jumps where the solid moved: no extrapolation across it
         self._u_prev = self._v_prev = self._vmax_prev = self._prev_span = None
         self._update_velocity()
@@ -575,7 +976,8 @@ class Simulation:
         """The particles the flow carries (see :mod:`vicflow.particles`), or None.
 
         Assigning particles (or passing them to the constructor) gives the
-        simulation a copy of them.
+        simulation a copy of them. The name of this property is stable; the
+        :class:`~vicflow.particles.Particles` class itself is experimental.
         """
         return self._particles
 
@@ -589,28 +991,42 @@ class Simulation:
     def _attach_particles(self, particles: Particles) -> None:
         if not isinstance(particles, Particles):
             raise TypeError(f"particles must be a vicflow.particles.Particles, got {particles!r}")
-        self._particles = particles._copy_to(self.backend, self.grid)
+        self._particles = particles._copy_to(self._backend, self._grid)
 
     @property
-    def u(self):
-        """x velocity at the nodes (read-only)."""
-        return self._u
+    def u(self) -> Array:
+        """The x velocity at the nodes, ``grid.shape`` (read-only).
+
+        Derived from the vorticity, plus the freestream. NumPy arrays are
+        returned read-only; torch tensors are not protected: do not change
+        them in place. The array is not changed by later steps.
+        """
+        return _read_only(self._u)
 
     @property
-    def v(self):
-        """y velocity at the nodes (read-only)."""
-        return self._v
+    def v(self) -> Array:
+        """The y velocity at the nodes, ``grid.shape`` (read-only); see :attr:`u`."""
+        return _read_only(self._v)
+
+    def asarray(self, array: ArrayLike) -> Array:
+        """``array`` as an array of this simulation: its backend, device and dtype.
+
+        Not copied when it already is one. For sources that build their
+        changes once and reuse them at every step (a NumPy array would be
+        copied to the device at every step).
+        """
+        return self._backend.like(array)
 
     def _update_velocity(self) -> None:
-        u, v = self.backend.velocity(self._vorticity)
+        u, v = self._backend.velocity(self._vorticity)
         shift = list(self.freestream)
-        if self.vic2d_mean_flow:
+        if self._vic2d_mean_flow:
             for axis, c in enumerate((u, v)):
-                if not self.grid.bounded[axis]:
-                    shift[axis] -= vic2d_mean(c, self.grid, axis)
+                if not self._grid.bounded[axis]:
+                    shift[axis] -= vic2d_mean(c, self._grid, axis)
         self._u = u + shift[0]
         self._v = v + shift[1]
-        apply_no_slip(self._u, self._v, self.grid)
+        apply_no_slip(self._u, self._v, self._grid)
         if self._obstacle is not None:
             # penalization: no velocity in the solid; the vorticity this removes
             # enters at the start of the next step
@@ -630,15 +1046,20 @@ class Simulation:
             # finite, but so fast that its square overflows
             self._last_finite_step = last
             raise SimulationDiverged(
-                self.step_count, self.time, ["u", "v"], last, reason="the speed overflows"
+                self._step_count,
+                self._time,
+                ["u", "v"],
+                last,
+                reason="the speed overflows",
+                advice=self._advice(),
             )
-        limit = self.courant * self.grid.h
+        limit = self.courant * self._grid.h
         dt = self.dt
         if self._planned_dt is not None:
             dt = min(dt, MAX_DT_GROWTH * self._planned_dt)
         if vmax * dt > limit:
             dt = limit / vmax
-        if self._vmax_prev is not None and vmax > self._vmax_prev:
+        if self._vmax_prev is not None and self._prev_span and vmax > self._vmax_prev:
             # accelerating: the speed it will reach at the end of this step
             vmax_end = vmax + (vmax - self._vmax_prev) / self._prev_span * dt
             if vmax_end * dt > limit:
@@ -672,7 +1093,7 @@ class Simulation:
                 f = fields[name]
                 if f is None:
                     raise ValueError(f"source {source!r} changes the {name}, which this run lacks")
-                d = self.backend.like(d)
+                d = self._backend.like(d)
                 try:
                     fits = np.broadcast_shapes(tuple(d.shape), tuple(f.shape)) == tuple(f.shape)
                 except ValueError:
@@ -688,16 +1109,17 @@ class Simulation:
         return fields["vorticity"], fields["density"], fields["color"], jump
 
     def step(self, dt: float | None = None) -> None:
-        """Advance by one time step: ``dt`` if given, else the usual one."""
+        """Advance by one time step.
+
+        Without ``dt``, the step is :attr:`dt`, shortened by ``courant`` if
+        set. A ``dt`` given here is taken as it is, whatever ``courant``.
+        """
         planned, vmax = self._plan()
-        if dt is None:
-            dt = planned
-        elif not dt > 0:
-            raise ValueError(f"dt must be positive, got {dt!r}")
-        self._step(float(dt), planned, vmax)
+        dt = planned if dt is None else _positive("dt", dt)
+        self._step(dt, planned, vmax)
 
     def _step(self, dt: float, planned: float, vmax: float | None) -> None:
-        b, g, h = self.backend, self.grid, self.grid.h
+        b, g, h = self._backend, self._grid, self._grid.h
         walled = any(g.walls)
         w, rho, color = self._vorticity, self._density, self._color
         u_start, v_start = self._u, self._v  # for the particles
@@ -718,22 +1140,23 @@ class Simulation:
         elif walled:
             w = b.asarray(w)  # a copy: the previous state may be held by the caller
         if walled:
-            set_wall_vorticity(w, self.u, self.v, g)
+            set_wall_vorticity(w, self._u, self._v, g)
         w = b.diffuse(w, self.viscosity, dt, h, zero_outside=True)
         fields = [w]
         if rho is not None:
-            fields.append(b.diffuse(rho, self.diffusivity, dt, h))
+            fields.append(b.diffuse(rho, self._density_diffusivity, dt, h))
+        first_color = len(fields)
         if color is not None:
-            first_color = len(fields)
             fields.extend(b.diffuse(color, self.color_diffusivity, dt, h))
         u_prev = v_prev = dt_prev = None
-        if self._u_prev is not None and dt <= MAX_EXTRAPOLATION * self._prev_span:
+        span = self._prev_span
+        if self._u_prev is not None and span is not None and dt <= MAX_EXTRAPOLATION * span:
             u_prev, v_prev, dt_prev = self._u_prev, self._v_prev, self._prev_span
-        limit_from = LIMIT_FROM[self.limiter]
+        limit_from = LIMIT_FROM[self._limiter]
         fields = b.advect(
             b.stack(fields),
-            self.u,
-            self.v,
+            self._u,
+            self._v,
             dt,
             h,
             u_prev,
@@ -744,7 +1167,7 @@ class Simulation:
         )
         w = fields[0]
         if walled:
-            set_wall_vorticity(w, self.u, self.v, g)
+            set_wall_vorticity(w, self._u, self._v, g)
         self._vorticity = w
         if rho is not None:
             self._density = fields[1]
@@ -752,8 +1175,8 @@ class Simulation:
             self._color = fields[first_color:]
         if dt >= SHORT_STEP * planned:
             # this step's start becomes the reference
-            if self.time_order == 2:
-                self._u_prev, self._v_prev = self.u, self.v
+            if self._time_order == 2:
+                self._u_prev, self._v_prev = self._u, self._v
             self._vmax_prev, self._prev_span = vmax, dt
         elif self._prev_span is not None:
             self._prev_span += dt  # the reference is now further back
@@ -767,32 +1190,56 @@ class Simulation:
             )
             if change is not None:
                 self._feedback = b.curl(change[0], change[1])
-        self.time += dt
-        self.step_count += 1
-        self.last_dt = dt
+        self._time += dt
+        self._step_count += 1
+        self._last_dt = dt
         self._planned_dt = planned
-        if self._impulse_partial is not None and self.step_count % IMPULSE_FOLD == 0:
-            partial = self.backend.to_numpy(self._impulse_partial)
+        if self._impulse_partial is not None and self._step_count % IMPULSE_FOLD == 0:
+            partial = self._backend.to_numpy(self._impulse_partial)
             self._impulse = [self._impulse[i] + float(partial[i]) for i in (0, 1)]
             self._impulse_partial = None
         every = self.check_finite_every
-        if every and self.step_count % every == 0:
+        if every and self._step_count % every == 0:
             self.check_finite()
+            if self.courant is None and not self._warned_long_steps:
+                self._check_step_length(dt)
 
-    def run(self, steps: int, *, callback: Callable | None = None, every: int = 1) -> None:
-        """Take ``steps`` steps.
+    def _check_step_length(self, dt: float) -> None:
+        """Warn once if a fixed step lets the flow move more than LONG_STEP_CELLS cells."""
+        cells = self.max_speed() * dt / self._grid.h
+        if cells > LONG_STEP_CELLS:
+            self._warned_long_steps = True
+            warnings.warn(
+                f"at t = {self._time:g} the fastest fluid moves {cells:.1f} cells per step "
+                f"(dt = {dt:g}): with a fixed dt, steps of more than about "
+                f"{LONG_STEP_CELLS:g} cells can make a run gain energy and blow up, without "
+                "NaNs. Pass courant=3 to shorten the steps as the flow speeds up (dt then "
+                "becomes the largest step).",
+                RuntimeWarning,
+                stacklevel=_caller_level(),
+            )
+
+    def run(
+        self, steps: int, *, callback: Callable[[Simulation], object] | None = None, every: int = 1
+    ) -> int:
+        """Take ``steps`` steps; returns ``steps``, like :meth:`run_until` returns its count.
 
         ``callback(sim)`` is called after each step that brings
         ``step_count`` to a multiple of ``every``: the count is the
         simulation's, so a resumed run keeps the same schedule.
         """
+        if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps < 0:
+            raise ValueError(f"steps must be a number of steps, got {steps!r}")
         _check_every(every)
         for _ in range(steps):
             self.step()
-            if callback is not None and self.step_count % every == 0:
+            if callback is not None and self._step_count % every == 0:
                 callback(self)
+        return int(steps)
 
-    def run_until(self, time: float, *, callback: Callable | None = None, every: int = 1) -> int:
+    def run_until(
+        self, time: float, *, callback: Callable[[Simulation], object] | None = None, every: int = 1
+    ) -> int:
         """Step until ``self.time`` is ``time``; returns the number of steps.
 
         The last steps are shortened to land exactly on ``time``: the last
@@ -806,11 +1253,11 @@ class Simulation:
             raise ValueError(f"time must be finite, got {time!r}")
         _check_every(every)
         steps = 0
-        while self.time < time:
+        while self._time < time:
             planned, vmax = self._plan()
-            remaining = time - self.time
+            remaining = time - self._time
             if remaining <= LEFTOVER * planned:
-                self.time = float(time)
+                self._time = float(time)
                 break
             if remaining <= planned * (1 + LEFTOVER):
                 # one step, even when rounding of the time makes it a hair
@@ -822,9 +1269,9 @@ class Simulation:
                 dt = planned
             self._step(dt, planned, vmax)
             if dt == remaining:
-                self.time = float(time)  # no rounding left over
+                self._time = float(time)  # no rounding left over
             steps += 1
-            if callback is not None and self.step_count % every == 0:
+            if callback is not None and self._step_count % every == 0:
                 callback(self)
         return steps
 
@@ -833,7 +1280,7 @@ class Simulation:
         interval: float,
         until: float | None = None,
         *,
-        callback: Callable | None = None,
+        callback: Callable[[Simulation], object] | None = None,
         every: int = 1,
     ) -> Iterator[int]:
         """Step to the times ``k * interval``, yielding ``k`` at each one.
@@ -857,7 +1304,7 @@ class Simulation:
         if until is not None and not math.isfinite(until):
             raise ValueError(f"until must be finite, got {until!r}")
         # the current time counts as frame k when within rounding of k * interval
-        k = math.ceil(self.time / interval - 1e-9)
+        k = math.ceil(self._time / interval - 1e-9)
         while until is None or k * interval <= until + 1e-9 * interval:
             self.run_until(k * interval, callback=callback, every=every)
             yield k
@@ -879,9 +1326,9 @@ class Simulation:
             raise ValueError("this simulation has no obstacle")
         total = list(self._impulse)
         if self._impulse_partial is not None:
-            partial = self.backend.to_numpy(self._impulse_partial)
+            partial = self._backend.to_numpy(self._impulse_partial)
             total = [total[i] + float(partial[i]) for i in (0, 1)]
-        h2 = self.grid.h**2
+        h2 = self._grid.h**2
         return total[0] * h2, total[1] * h2
 
     def _fields(self) -> dict:
@@ -903,15 +1350,29 @@ class Simulation:
         """
         fields = {**self._fields(), "u": self._u, "v": self._v}
         if self._feedback is not None:
-            fields["particle feedback"] = self._feedback
+            fields["particle_feedback"] = self._feedback
         if self._particles is not None and len(self._particles):
-            fields["particle positions"] = self._particles.positions
-            fields["particle velocities"] = self._particles.velocity
-        finite = self.backend.all_finite(list(fields.values()))
+            fields["particle_position"] = self._particles.positions
+            fields["particle_velocity"] = self._particles.velocity
+        finite = self._backend.all_finite(list(fields.values()))
         bad = [name for name, ok in zip(fields, finite, strict=True) if not ok]
         if bad:
-            raise SimulationDiverged(self.step_count, self.time, bad, self._last_finite_step)
-        self._last_finite_step = self.step_count
+            raise SimulationDiverged(
+                self._step_count, self._time, bad, self._last_finite_step, advice=self._advice()
+            )
+        self._last_finite_step = self._step_count
+
+    def _advice(self) -> str:
+        """What usually prevents a blow-up, given this simulation's settings."""
+        smaller = (
+            "a smaller courant" if self._courant is not None else "a smaller dt or courant=..."
+        )
+        fixes = [smaller]
+        if self._time_order == 1:
+            fixes.append("time_order=2")
+        fixes.append("more viscosity")
+        advice = f"{', '.join(fixes[:-1])} or {fixes[-1]} usually help"
+        return f"{advice[0].upper()}{advice[1:]}; resume from a file saved before it."
 
     def save(self, path: str | os.PathLike) -> None:
         """Write the whole state of the simulation to ``path`` (an ``.npz`` file).
@@ -933,22 +1394,23 @@ class Simulation:
         self.check_finite()
         from . import __version__
 
-        g, b = self.grid, self.backend
+        g, b = self._grid, self._backend
         params = {
             "viscosity": float(self.viscosity),
             "dt": float(self.dt),
             "buoyancy": float(self.buoyancy),
             "gravity": [float(c) for c in self.gravity],
             "freestream": [float(c) for c in self.freestream],
-            "poisson": str(self.poisson),
-            "time_order": int(self.time_order),
-            "vic2d_mean_flow": bool(self.vic2d_mean_flow),
-            "limiter": str(self.limiter),
+            "poisson": str(self._poisson),
+            "time_order": int(self._time_order),
+            "vic2d_mean_flow": bool(self._vic2d_mean_flow),
+            "limiter": str(self._limiter),
             "courant": None if self.courant is None else float(self.courant),
             "check_finite_every": self.check_finite_every and int(self.check_finite_every),
         }
         if self._density is not None:
-            params["diffusivity"] = float(self.diffusivity)
+            # the file's name for density_diffusivity (its name before 1.0)
+            params["diffusivity"] = float(self._density_diffusivity)
         if self._color is not None:
             params["color_diffusivity"] = float(self.color_diffusivity)
 
@@ -984,9 +1446,9 @@ class Simulation:
             },
             "parameters": params,
             "state": {
-                "time": float(self.time),
-                "step_count": int(self.step_count),
-                "last_dt": number(self.last_dt),
+                "time": float(self._time),
+                "step_count": int(self._step_count),
+                "last_dt": number(self._last_dt),
                 "vmax_prev": number(self._vmax_prev),
                 "prev_span": number(self._prev_span),
                 "planned_dt": number(self._planned_dt),
@@ -1041,8 +1503,8 @@ class Simulation:
         *,
         backend: BackendName | None = None,
         device: str | None = None,
-        dtype: np.dtype | type | None = None,
-        sources: Sequence[Callable] | None = None,
+        dtype: DTypeLike | None = None,
+        sources: Iterable[Source] | None = None,
     ) -> Simulation:
         """Resume a simulation from a file written by :meth:`save`.
 
@@ -1071,11 +1533,10 @@ class Simulation:
                 stacklevel=2,
             )
         same_backend = backend is None or backend == saved["backend"]
-        if backend is None:
-            backend = saved["backend"]
+        backend_name: BackendName = saved["backend"] if backend is None else backend
         if same_backend and dtype is None:
             dtype = saved["dtype"]
-        if same_backend and device is None and backend == "torch":
+        if same_backend and device is None and backend_name == "torch":
             from .backends.torch_backend import device_available
 
             if device_available(saved["device"]):
@@ -1117,13 +1578,13 @@ class Simulation:
             particles=(
                 Particles._from_arrays(arrays, path) if "particle_position" in arrays else None
             ),
-            backend=backend,
+            backend=backend_name,
             device=device,
             dtype=dtype,
             sources=sources or (),
             **params,
         )
-        b = sim.backend
+        b = sim._backend
         if same_backend and _same_device(b.device, saved["device"]):
             here = getattr(b, "fused_kernel_name", None)
             if saved["fused_kernel"] and not saved["use_fused_kernel"]:
@@ -1136,9 +1597,9 @@ class Simulation:
                     stacklevel=2,
                 )
         state = header["state"]
-        sim.time = state["time"]
-        sim.step_count = state["step_count"]
-        sim.last_dt = state["last_dt"]
+        sim._time = state["time"]
+        sim._step_count = state["step_count"]
+        sim._last_dt = state["last_dt"]
         sim._vmax_prev = state["vmax_prev"]
         sim._prev_span = state["prev_span"]
         sim._planned_dt = state["planned_dt"]
@@ -1161,9 +1622,9 @@ class Simulation:
             sim._v_prev = b.asarray(arrays["v_prev"])
         return sim
 
-    def to_numpy(self, array) -> np.ndarray:
+    def to_numpy(self, array: ArrayLike) -> np.ndarray:
         """A NumPy copy of one of the simulation's arrays (e.g. ``sim.vorticity``)."""
-        return self.backend.to_numpy(array)
+        return self._backend.to_numpy(array)
 
     def kinetic_energy(self) -> float:
         """Kinetic energy per unit area, as in vic2d's stat.dat.
@@ -1172,14 +1633,16 @@ class Simulation:
         the nodes on walls and open edges count for half (they are shared
         with the outside).
         """
-        e = self.u**2 + self.v**2
-        wx, wy = self.grid.bounded
+        e = self._u**2 + self._v**2
+        wx, wy = self._grid.bounded
         e = e[1:-1].sum(0) + 0.5 * (e[0] + e[-1]) if wx else e.sum(0)
         e = e[1:-1].sum() + 0.5 * (e[0] + e[-1]) if wy else e.sum()
-        return 0.5 * float(e) / (self.grid.nx * self.grid.ny)
+        return 0.5 * float(e) / (self._grid.nx * self._grid.ny)
 
     def max_vorticity(self) -> float:
-        return float(abs(self.vorticity).max())
+        """The largest absolute vorticity on the grid (reads one value back from the device)."""
+        return float(abs(self._vorticity).max())
 
     def max_speed(self) -> float:
-        return float((self.u**2 + self.v**2).max()) ** 0.5
+        """The largest speed on the grid, freestream included (reads one value back)."""
+        return float((self._u**2 + self._v**2).max()) ** 0.5

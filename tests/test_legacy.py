@@ -51,7 +51,7 @@ CASES = {
     # tolerance (1e-5) shows as a constant 5e-5 offset in the energy
     "rti": Case(
         Grid(256, 256, "periodic", "wall"),
-        {"viscosity": 1e-4, "diffusivity": 1e-4, "buoyancy": 1.0, "gravity": (0.0, 1.0)},
+        {"viscosity": 1e-4, "density_diffusivity": 1e-4, "buoyancy": 1.0, "gravity": (0.0, 1.0)},
         density_input="rti_temp.png",
         energy_rtol=1e-4,
     ),
@@ -60,7 +60,7 @@ CASES = {
         Grid(256, 256, "periodic", "wall"),
         {
             "viscosity": 1e-4,
-            "diffusivity": 1e-4,
+            "density_diffusivity": 1e-4,
             "color_diffusivity": 3e-4,
             "buoyancy": 1.0,
             "gravity": (0.0, 1.0),

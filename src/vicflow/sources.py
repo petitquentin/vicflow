@@ -78,8 +78,8 @@ class _OnDevice:
         self._copy = None
 
     def get(self, sim):
-        if self._backend is not sim.backend:
-            self._backend, self._copy = sim.backend, sim.backend.like(self.array)
+        if self._backend is not sim._backend:
+            self._backend, self._copy = sim._backend, sim._backend.like(self.array)
         return self._copy
 
 
@@ -178,7 +178,7 @@ class Noise:
         key = [self.seed, FIELDS.index(self.field), sim.step_count]
         state = np.random.SeedSequence(key).generate_state(2)
         seed = int(state[0]) << 32 | int(state[1])
-        return {self.field: (self.amplitude * math.sqrt(span)) * sim.backend.uniform(shape, seed)}
+        return {self.field: (self.amplitude * math.sqrt(span)) * sim._backend.uniform(shape, seed)}
 
     def __repr__(self) -> str:
         return (

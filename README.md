@@ -5,19 +5,23 @@
 [![Downloads per month](https://static.pepy.tech/badge/vicflow/month)](https://pepy.tech/projects/vicflow)
 [![Total downloads](https://static.pepy.tech/badge/vicflow)](https://pepy.tech/projects/vicflow)
 [![CI](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml?query=branch%3Amain)
+[![Docs](https://img.shields.io/badge/docs-petitquentin.github.io%2Fvicflow-blue)](https://petitquentin.github.io/vicflow/)
 [![License](https://img.shields.io/pypi/l/vicflow)](https://github.com/petitquentin/vicflow/blob/main/LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
 
-GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on CUDA, ROCm and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
+GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
-> **Status: early development.** What exists today is the solver on
-> periodic domains and between no-slip walls, with density, buoyancy and
-> color, validated against vic2d, with a NumPy reference backend and a PyTorch
-> backend (CUDA, Apple Silicon, CPU) whose advection runs as a fused native
-> kernel on GPUs (Triton, Metal); runs can be saved and resumed, and sources
-> stir or feed the flow while it runs, past obstacles and through open
-> boundaries. Particles and trails, and scene files run by the `vicflow`
-> command (with a live preview), are experimental.
+**Documentation: https://petitquentin.github.io/vicflow/** (user guide, scene files, API reference).
+
+> **Status: beta.** The API that 1.0 will keep stable is in place (see
+> [Compatibility](https://petitquentin.github.io/vicflow/compatibility/)).
+> The solver runs on periodic domains and between no-slip walls, with
+> density, buoyancy and color, validated against vic2d, with a NumPy
+> reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU) whose
+> advection runs as a fused native kernel on GPUs (Triton, Metal); runs can
+> be saved and resumed, and sources stir or feed the flow while it runs, past
+> obstacles and through open boundaries. Particles and trails, and scene
+> files run by the `vicflow` command (with a live preview), are experimental.
 
 ## Installation
 
@@ -103,7 +107,7 @@ sim = Simulation(
     viscosity=1e-5,
     dt=0.002,
     density=density,
-    diffusivity=1e-5,
+    density_diffusivity=1e-5,
     buoyancy=1.0,
 )
 ```
@@ -466,9 +470,11 @@ large time steps and it can blow up next to walls.
 
 ## Public API
 
-`Grid`, `Simulation`, `SimulationDiverged` and the `vicflow.image` module
+`Grid`, `Simulation`, `SimulationDiverged`, the source protocol `Source`,
+the type aliases exported by `vicflow` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
-files of earlier ones); `vicflow.scenes`,
+files of earlier ones) are public and stable (the API 1.0 will freeze; the
+package ships type information); `vicflow.scenes`,
 `vicflow.palettes`, `vicflow.recipes`, `vicflow.sources`,
 `vicflow.particles`, the scene file format and the `vicflow` command
 (`vicflow.scenefile`, `vicflow.runs`, `vicflow.preview`) are public but
@@ -488,7 +494,13 @@ uv run ruff format .    # format
 uv run python benchmarks/step_time.py   # ms per step for every available backend
 ```
 
-Work happens on `dev`; `main` only receives stable, tagged versions.
+```bash
+uv run --group docs mkdocs serve           # the documentation site, live on http://127.0.0.1:8000
+uv run --group docs mkdocs build --strict  # as in CI
+```
+
+Work happens on `dev`; `main` only receives stable, tagged versions. The
+documentation site is published to GitHub Pages from `main`.
 
 [`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)
 holds the vic2d runs used as an oracle and the scripts that regenerate them.

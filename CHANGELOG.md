@@ -7,6 +7,81 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+The API that 1.0 will freeze, reviewed: a few names and behaviours change
+now so that they need not change later. See "Migrating to 1.0" below.
+
+### Migrating to 1.0
+- `Simulation(diffusivity=...)` and `sim.diffusivity` are now
+  `density_diffusivity` (save files and scene files keep reading the old
+  name).
+- `sim.backend` is the name of the backend, `"numpy"` or `"torch"`, instead
+  of an internal object. Use `sim.device`, `sim.dtype` and `sim.fused_kernel`
+  (the name of the fused kernel in use, or None) instead of
+  `sim.backend.device`, `sim.backend.dtype` and
+  `sim.backend.fused_kernel_name`, `Simulation(fused_kernel=False)` instead
+  of `sim.backend.use_fused_kernel = False`, and `sim.asarray(a)` to put an
+  array on the simulation's device (for sources).
+- `grid`, `poisson`, `time_order`, `limiter`, `vic2d_mean_flow`, `time`,
+  `step_count` and `last_dt` are read-only. `dt`, `courant`, `viscosity`,
+  `density_diffusivity`, `color_diffusivity`, `buoyancy`, `gravity`,
+  `freestream`, `sources` and `check_finite_every` may still change between
+  steps, and each assignment is now checked like the constructor's argument.
+- `vicflow.image`: `bits`, `vmin` and `vmax` are keyword-only
+  (`write_image(path, f, bits=16)`, `read_image(path, vmin=-1, vmax=1)`).
+- `SimulationDiverged.fields` names the particle arrays as save files do:
+  `"particle_position"`, `"particle_velocity"`, `"particle_feedback"`.
+- `buoyancy=` and `gravity=` without a density field (or, for `gravity`,
+  particles) are refused whatever their value; they default to None, which
+  means 1 and `(0, -1)` as before. Scene files that give gravity's default
+  value without a density still load (it is dropped).
+- `Grid` sizes must be integers (`Grid(256.0, 256)` used to make a broken
+  grid).
+- Fields with NaNs, infinities or complex values, and negative viscosities
+  or diffusivities, are refused when given, instead of blowing up later.
+
+### Added
+- `vicflow.Source`, the protocol of sources (its `impulsive` attribute
+  included), and the type aliases `Array`, `ArrayLike`, `DTypeLike`,
+  `Boundary`, `Limiter`, `PoissonScheme` and `BackendName`, all exported from
+  `vicflow`. The package ships type information (`py.typed`); the frozen API
+  is type-checked with pyright in CI.
+- `Simulation.__repr__`; `run(n)` returns the number of steps, like
+  `run_until`; changing `sim.freestream` recomputes the velocity at once.
+- `vicflow.particles` is imported with `vicflow`, like the other experimental
+  modules.
+- The save file policy is documented (what may change within a format
+  version), and a file written by 0.4.0 in format 2 is tested to load.
+- Python 3.14 is tested in CI and listed as supported.
+- With a fixed `dt`, a run warns (once, at its finiteness checks) when the
+  fastest fluid moves more than 4 cells per step: beyond that, a run can
+  gain energy and blow up with finite fields, which the checks did not
+  catch (a Rayleigh-Taylor scene with sharp density layers did; vic2d does
+  the same). The advice is `courant=3`; the time-stepping guide explains it.
+- A documentation site, https://petitquentin.github.io/vicflow/ (MkDocs with
+  Material, API reference generated from the docstrings), built in CI and
+  published to GitHub Pages from `main`.
+
+### Changed
+- On NumPy, `sim.u` and `sim.v` are read-only arrays (they could be changed
+  in place, silently corrupting the run). An array read from a simulation is
+  not changed by later steps: documented and tested.
+- The advice of `SimulationDiverged` fits the run's settings (it no longer
+  suggests `time_order=2` to a run that uses it).
+- Docstrings for the whole frozen API (`max_speed` includes the freestream).
+- The Triton kernel asks for fused multiply-add explicitly. Triton 3.10 turns
+  it off by default, which would have changed results and speed; Triton 3.9
+  no longer warns about it.
+
+### Changed results
+- Density and color diffuse at walls with a mirror image beyond the wall,
+  `2 (f[1] - f[0])`, instead of vic2d's one-sided stencil, which could push a
+  wall value out of the field's range (a density drifted 1 % beyond its
+  extremes at a wall over a few thousand steps) and did not conserve the
+  field. Runs with walls and a density or color diffusivity change slightly
+  next to the walls. The vorticity keeps vic2d's stencil.
+
 ## [0.4.0] - 2026-12-09
 
 Scenes beyond the periodic box and a way to run them without writing Python:
@@ -220,7 +295,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/petitquentin/vicflow/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/petitquentin/vicflow/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0

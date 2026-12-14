@@ -42,7 +42,8 @@ jobs:
           - { os: ubuntu-latest, python: "3.11" }
           - { os: ubuntu-latest, python: "3.12" }
           - { os: ubuntu-latest, python: "3.13" }
-          - { os: macos-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: macos-latest, python: "3.14" }
           # oldest supported versions, as declared in pyproject.toml
           - { os: ubuntu-latest, python: "3.11", variant: oldest, numpy: "2.0.2", torch: "2.14.*" }
           # torch is optional: the NumPy backend must work alone
@@ -65,6 +66,21 @@ jobs:
         run: uv pip install . "pytest>=9.2" ${{ matrix.numpy && format('numpy=={0}', matrix.numpy) || '' }}
       - run: python -m pytest -ra
 
+  # The API frozen in 1.0 type-checks (pyproject.toml lists the files and the mode).
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 (no major tag)
+        with:
+          python-version: "3.13"
+          activate-environment: true
+      - run: uv pip install --index "$TORCH_CPU_INDEX" torch
+      - run: uv pip install .
+      - run: uvx pyright@1.1.414 --pythonpath "$(which python)"
+
   # The lockfile must match pyproject.toml, and the package must build and pass PyPI's checks.
   build:
     runs-on: ubuntu-latest
@@ -77,10 +93,23 @@ jobs:
       - run: uv build
       - run: uvx twine check --strict dist/*
 
+  # The documentation site must build without warnings (docs.yml publishes it from main).
+  docs:
+    runs-on: ubuntu-latest
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 (no major tag)
+      # only the docs group: the API reference is read from src/ without importing it
+      - run: uv run --frozen --only-group docs mkdocs build --strict
+
   # Single status for branch protection, so the rule does not depend on the matrix.
   ci-ok:
     if: always()
-    needs: [lint, test, build]
+    needs: [lint, test, typecheck, build, docs]
     runs-on: ubuntu-latest
     steps:
       # An allowlist: besides failure/cancelled/skipped, a job that no runner picked up

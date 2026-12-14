@@ -223,7 +223,8 @@ def test_a_blown_up_run_stops_the_adaptive_step():
     sim = Simulation(grid, mode, viscosity=0.0, dt=0.01, courant=1.0)
     w = sim.to_numpy(sim.vorticity)
     w[3, 3] = np.nan
-    sim.vorticity = w
+    sim._vorticity = sim.asarray(w)  # the setter refuses NaNs: as if it had blown up
+    sim._update_velocity()
     with pytest.raises(FloatingPointError, match="blew up"):
         sim.step()
 

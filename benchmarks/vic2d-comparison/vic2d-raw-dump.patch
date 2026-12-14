@@ -1,0 +1,21 @@
+--- a/src/vic2d.c
++++ b/src/vic2d.c
+@@ -1269,6 +1269,18 @@
+ 
+       // ----------------------------
+       // write output
++      if (getenv("VIC2D_RAW")) {
++         // debug: raw float32 fields, [ix][iy] row by row: w, rho, r, g, b, u, v
++         char rawname[64];
++         sprintf(rawname,"raw_%06d.bin",step);
++         FILE *rf = fopen(rawname,"wb");
++         float **fs[7] = {a[W2], a[SF], a[RR], a[GG], a[BB], u[XV], u[YV]};
++         for (int k=0; k<7; k++) {
++            if (fs[k] == NULL) continue;
++            for (int i=0; i<nx; i++) fwrite(fs[k][i], sizeof(float), ny, rf);
++         }
++         fclose(rf);
++      }
+       if (writeOutput && step%writeevery == 0) {
+       //#pragma omp parallel sections private(outfileroot)
+       {

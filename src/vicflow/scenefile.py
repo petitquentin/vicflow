@@ -36,7 +36,7 @@ and one built from blocks, without a recipe::
 
     [simulation]
     viscosity = "2e-3 h"      # h: the cell size, so the scene scales with n
-    diffusivity = "1e-3 h"
+    density_diffusivity = "1e-3 h"
 
     [density]
     kind = "interface"        # tanh((y - line) / thickness), +1 above
@@ -100,7 +100,8 @@ IMAGE_FIELDS = ("color", "density", "vorticity", "speed", "obstacle", "trails")
 SIMULATION_KEYS = (
     "viscosity",
     "dt",
-    "diffusivity",
+    "density_diffusivity",
+    "diffusivity",  # density_diffusivity's name before vicflow 1.0, still read
     "color_diffusivity",
     "buoyancy",
     "gravity",
@@ -112,7 +113,7 @@ SIMULATION_KEYS = (
     "courant",
     "check_finite_every",
 )
-_IN_CELLS = ("viscosity", "dt", "diffusivity", "color_diffusivity")
+_IN_CELLS = ("viscosity", "dt", "density_diffusivity", "diffusivity", "color_diffusivity")
 # the defaults of a scene without a recipe, those of the recipes
 DEFAULT_SIMULATION = {"viscosity": "1e-3 h", "dt": 0.005, "courant": recipes.COURANT}
 DEFAULT_N = 1024
@@ -385,6 +386,7 @@ def _optional_count(value, where: str) -> int:
 _SIMULATION_CHECKS = {
     "viscosity": _in_cells,
     "dt": _in_cells,
+    "density_diffusivity": _in_cells,
     "diffusivity": _in_cells,
     "color_diffusivity": _in_cells,
     "buoyancy": _number,
@@ -613,6 +615,12 @@ def resolve(data: Mapping, base: Path, where: str = "scene") -> tuple[dict, list
         if key in st:
             sim[key] = st.get(key, convert=_SIMULATION_CHECKS.get(key))
     st.done(SIMULATION_KEYS)
+    if "diffusivity" in sim:
+        if "density_diffusivity" in sim:
+            raise SceneError(
+                "[simulation]: diffusivity is the old name of density_diffusivity: give one"
+            )
+        sim["density_diffusivity"] = sim.pop("diffusivity")
     if "recipe" not in spec:
         sim = {**DEFAULT_SIMULATION, **sim}
     spec["simulation"] = sim
@@ -630,7 +638,7 @@ def resolve(data: Mapping, base: Path, where: str = "scene") -> tuple[dict, list
     ):
         raise SceneError("[density]: a luminance block needs a color field")
 
-    for key, field in (("diffusivity", "density"), ("buoyancy", "density")):
+    for key, field in (("density_diffusivity", "density"), ("buoyancy", "density")):
         if key in sim and not _has(spec, field):
             raise SceneError(f"[simulation].{key} needs a {field} field")
     if "color_diffusivity" in sim and not _has(spec, "color"):
@@ -643,6 +651,13 @@ def resolve(data: Mapping, base: Path, where: str = "scene") -> tuple[dict, list
             raise SceneError(f"[[sources]][{i}] changes the {s['field']}: the scene has none")
     if "particles" in t:
         spec["particles"] = _particles(t.get("particles"), r, spec)
+    if "gravity" in sim and not _has(spec, "density") and "particles" not in spec:
+        if tuple(float(g) for g in sim["gravity"]) == (0.0, -1.0):
+            # its default value: vicflow 0.4 accepted it without a density, and it
+            # has no effect there
+            del sim["gravity"]
+        else:
+            raise SceneError("[simulation].gravity needs a density field or [particles]")
     if "trails" in t:
         if "particles" not in spec:
             raise SceneError("[trails] needs [particles]")
@@ -1013,7 +1028,7 @@ class Scene:
             path = self.base / args["path"]
             lo, hi = args.get("vmin", 0.0), args.get("vmax", 1.0)
             if colored and "color" not in block:
-                return read_color(path, lo, hi, grid=grid)
+                return read_color(path, vmin=lo, vmax=hi, grid=grid)
             img = read_image(path, grid=grid)
             if len(img) in (2, 4):
                 img = img[:-1]

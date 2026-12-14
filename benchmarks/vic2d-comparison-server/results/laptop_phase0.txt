@@ -1,0 +1,28 @@
+t8_n2048 n=2048 OMP=8 WAIT= BIND= | mean(3+)=0.41 s | steps: 0.407577 0.432186 0.408387 0.417379 | 0:02.04 wall, 717% CPU, ctxsw inv=50 vol=15 | load 0.13 -> 0.20
+t32_n2048 n=2048 OMP=32 WAIT= BIND= | mean(3+)=24.74 s | steps: 45.2907 23.9347 38.3268 11.1521 | 2:08.23 wall, 2921% CPU, ctxsw inv=207238 vol=6114 | load 0.17 -> 28.47
+t24_n2048 n=2048 OMP=24 WAIT= BIND= | mean(3+)=0.64 s | steps: 0.594087 0.608253 0.665687 0.620148 | 0:02.93 wall, 2135% CPU, ctxsw inv=540 vol=257 | load 28.47 -> 28.11
+t16_n2048 n=2048 OMP=16 WAIT= BIND= | mean(3+)=0.58 s | steps: 0.547153 0.592262 0.590419 0.564357 | 0:02.74 wall, 1408% CPU, ctxsw inv=228 vol=142 | load 28.11 -> 28.11
+t1_n2048 n=2048 OMP=1 WAIT= BIND= | mean(3+)=1.65 s | steps: 1.68164 1.6326 1.65178 1.64738 | 0:07.08 wall, 100% CPU, ctxsw inv=43 vol=1 | load 28.11 -> 23.95
+t32p_n2048 n=2048 OMP=32 WAIT=passive BIND= | mean(3+)=2.58 s | steps: 2.41407 2.54424 2.56932 2.58191 | 0:11.14 wall, 649% CPU, ctxsw inv=2565 vol=23104841 | load 20.34 -> 16.69
+t31_n2048 n=2048 OMP=31 WAIT= BIND= | mean(3+)=16.34 s | steps: 2.23008 16.6742 20.9214 11.7503 | 0:52.05 wall, 2829% CPU, ctxsw inv=141535 vol=3447 | load 16.69 -> 25.05
+t32b_n2048 n=2048 OMP=32 WAIT= BIND=true | mean(3+)=0.98 s | steps: 0.930382 0.867602 0.98775 0.979921 | 0:04.28 wall, 2876% CPU, ctxsw inv=11371 vol=1371 | load 25.05 -> 25.61
+t8_n2048_nopin n=2048 OMP=8 WAIT= BIND= | mean(3+)=0.48 s | steps: 0.505268 0.482821 0.472729 0.493773 | 0:02.39 wall, 702% CPU, ctxsw inv=115 vol=48 | load 25.61 -> 25.61
+t24p_n2048 n=2048 OMP=24 WAIT=passive BIND= | mean(3+)=2.04 s | steps: 2.01554 2.07756 2.02371 2.05194 | 0:09.09 wall, 594% CPU, ctxsw inv=1404 vol=17007527 | load 25.61 -> 22.92
+count_n2048 n=2048 OMP=8 WAIT= BIND= | mean(3+)=0.43 s | steps: 0.411309 0.424739 0.420889 0.443512 | 0:02.08 wall, 723% CPU, ctxsw inv=109 vol=8 | load 7.50 -> 7.54
+smud_t32_n2048 n=2048 OMP=32 WAIT= BIND= | mean(3+)=0.77 s | steps: 0.749507 0.751894 0.755189 0.780597 | 0:03.47 wall, 494% CPU, ctxsw inv=1089 vol=335 | load 3.51 -> 3.51
+smud_t24_n2048 n=2048 OMP=24 WAIT= BIND= | mean(3+)=0.77 s | steps: 0.749141 0.777982 0.7726 0.768009 | 0:03.49 wall, 386% CPU, ctxsw inv=271 vol=262 | load 3.51 -> 3.55
+smud_t8_n2048 n=2048 OMP=8 WAIT= BIND= | mean(3+)=0.81 s | steps: 0.862402 0.837848 0.806043 0.811424 | 0:03.74 wall, 228% CPU, ctxsw inv=106 vol=51 | load 3.55 -> 3.35
+smud_t32_n4096 n=4096 OMP=32 WAIT= BIND= | mean(3+)=6.52 s | steps: 7.22632 4.55916 5.85623 7.1823 | 0:26.78 wall, 261% CPU, ctxsw inv=3892 vol=844 | load 3.35 -> 4.74
+smud_t24_n4096 n=4096 OMP=24 WAIT= BIND= | mean(3+)=6.54 s | steps: 7.27714 4.58665 5.87901 7.19613 | 0:26.88 wall, 223% CPU, ctxsw inv=1075 vol=579 | load 4.74 -> 3.59
+smud_t8_n4096 n=4096 OMP=8 WAIT= BIND= | mean(3+)=6.75 s | steps: 7.40655 4.74383 6.09612 7.39555 | 0:27.57 wall, 163% CPU, ctxsw inv=561 vol=100 | load 3.59 -> 3.34
+t24_n4096 n=4096 OMP=24 WAIT= BIND= | mean(3+)=3.17 s | steps: 3.48178 2.34096 2.88766 3.44744 | 0:13.70 wall, 2030% CPU, ctxsw inv=6733 vol=2603 | load 3.34 -> 6.83
+t8_n4096 n=4096 OMP=8 WAIT= BIND= | mean(3+)=2.60 s | steps: 2.87943 1.99087 2.42337 2.7756 | 0:11.51 wall, 689% CPU, ctxsw inv=439 vol=589 | load 6.83 -> 7.01
+t32b_n4096 n=4096 OMP=32 WAIT= BIND=true | mean(3+)=3.95 s | steps: 4.52688 2.93778 3.47113 4.42921 | 0:17.18 wall, 2735% CPU, ctxsw inv=56703 vol=6680 | load 7.01 -> 11.33
+vicflow n=2048 threads=24 | mean(3+)=1.97 s, init 1.5 s, rss 2.19 GiB, max_speed 1.8131e-04 | 2103% CPU, ctxsw inv=1921 | load 7.53 -> 11.32
+vicflow n=2048 threads=32 | mean(3+)=4.85 s, init 1.6 s, rss 2.27 GiB, max_speed 1.8131e-04 | 2715% CPU, ctxsw inv=44325 | load 11.32 -> 19.01
+vicflow n=2048 threads=16 | mean(3+)=2.13 s, init 1.5 s, rss 2.12 GiB, max_speed 1.8131e-04 | 1413% CPU, ctxsw inv=1050 | load 19.01 -> 18.62
+vicflow n=2048 threads=8 | mean(3+)=1.94 s, init 1.6 s, rss 2.16 GiB, max_speed 1.8131e-04 | 727% CPU, ctxsw inv=602 | load 18.62 -> 15.79
+vicflow n=4096 threads=24 | mean(3+)=9.60 s, init 4.0 s, rss 6.40 GiB, max_speed 8.6384e-05 | 2092% CPU, ctxsw inv=6597 | load 15.79 -> 20.51
+vicflow n=4096 threads=32 | mean(3+)=13.03 s, init 4.0 s, rss 6.32 GiB, max_speed 8.6384e-05 | 2524% CPU, ctxsw inv=122248 | load 20.51 -> 26.44
+vicflow n=4096 threads=16 | mean(3+)=9.81 s, init 4.1 s, rss 6.43 GiB, max_speed 8.6384e-05 | 1413% CPU, ctxsw inv=3973 | load 26.44 -> 18.69
+vicflow n=4096 threads=8 | mean(3+)=8.45 s, init 4.1 s, rss 6.39 GiB, max_speed 8.6384e-05 | 731% CPU, ctxsw inv=1904 | load 18.69 -> 13.25

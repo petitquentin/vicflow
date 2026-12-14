@@ -435,7 +435,7 @@ def test_blur_on_torch_matches_numpy():
             **kw,
         )
         trails = Trails(sim, shape=(30, 17), fade=5, blur=2.5)
-        trails.image = sim.backend.asarray(np.random.default_rng(1).random((3, 30, 17)))
+        trails.image = sim._backend.asarray(np.random.default_rng(1).random((3, 30, 17)))
         trails.draw()
         images.append(sim.to_numpy(trails.image))
     np.testing.assert_allclose(images[1], images[0], atol=1e-12)

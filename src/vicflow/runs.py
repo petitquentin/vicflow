@@ -133,7 +133,7 @@ def _git(directory: Path) -> dict | None:
 
 def environment(sim: Simulation) -> dict:
     """Where a simulation runs: versions, backend, device, kernel."""
-    b = sim.backend
+    b = sim._backend
     env = {
         "vicflow": __version__,
         "python": platform.python_version(),
@@ -478,7 +478,7 @@ class Run:
             info["until"] = float(until)
         run = cls(directory, scene, sim, info)
         if run.trails is not None:
-            run.trails.image = sim.backend.asarray(np.load(folder / "trails.npy"))
+            run.trails.image = sim._backend.asarray(np.load(folder / "trails.npy"))
         run.ranges = {k: list(v) for k, v in meta["ranges"].items()}
         run.resumed_at = meta["frame"]
         info["checkpoint"] = meta
@@ -509,9 +509,7 @@ class Run:
 
         def value(field):
             if field not in values:
-                v = self._value(field)
-                # the NumPy backend's own arrays change as the run goes on
-                values[field] = v.copy() if self.sim.backend.name == "numpy" else v
+                values[field] = self._value(field)  # a NumPy copy (to_numpy)
             return values[field]
 
         images = []

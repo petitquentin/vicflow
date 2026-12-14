@@ -43,7 +43,7 @@ def test_density_is_conserved_and_diffuses():
     x, y = grid.coords()
     rho = np.where((x - 0.5) ** 2 + (y - 0.3) ** 2 < 0.1**2, 1.0, 0.0)
     sim = Simulation(
-        grid, np.zeros(grid.shape), viscosity=1e-3, dt=0.005, density=rho, diffusivity=1e-3
+        grid, np.zeros(grid.shape), viscosity=1e-3, dt=0.005, density=rho, density_diffusivity=1e-3
     )
     sim.run(20)
     assert sim.density.sum() == pytest.approx(rho.sum(), rel=1e-3)
@@ -65,7 +65,7 @@ def test_mean_flow_along_periodic_axes(grid, vic2d_mean_flow):
     sim = Simulation(
         grid, w, viscosity=0, dt=0.01, freestream=(0.5, 0.0), vic2d_mean_flow=vic2d_mean_flow
     )
-    raw, _ = sim.backend.velocity(sim.vorticity)  # before the shift and no-slip
+    raw, _ = sim._backend.velocity(sim.vorticity)  # before the shift and no-slip
     inner = (slice(None), slice(1, -1)) if grid.walls[1] else (slice(None), slice(None))
     shift = (sim.u - raw)[inner]
     assert np.ptp(shift) < 1e-12
