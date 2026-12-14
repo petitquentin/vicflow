@@ -6,6 +6,7 @@ as a 20x slowdown. Set VICFLOW_ALLOW_NO_FUSED_KERNEL=1 when that is expected.
 """
 
 import functools
+import gc
 import importlib
 import os
 
@@ -336,10 +337,13 @@ def kernel_module():
 def require_memory(nbytes):
     if not LARGE_TESTS:
         pytest.skip("set VICFLOW_LARGE_TESTS=1 to run (tens of GB of GPU memory)")
+    gc.collect()
     device = default_device()
     if device.type == "cuda":
+        torch.cuda.empty_cache()
         free = torch.cuda.mem_get_info(device)[0]
     else:
+        torch.mps.empty_cache()
         free = torch.mps.recommended_max_memory() - torch.mps.driver_allocated_memory()
     if free < 1.1 * nbytes:
         pytest.skip(f"needs ~{nbytes / 2**30:.0f} GiB of GPU memory, {free / 2**30:.0f} free")
@@ -354,6 +358,33 @@ def cellular_flow(nx, ny, amplitude, device):
     return u.mul_(amplitude), v.mul_(-amplitude)
 
 
+def scaled_copies(k, shape, device, seed):
+    """k fields: field 0 random, field f >= 1 field 1 times scale[f] = +-2^p.
+
+    The kernels are linear in each field and their limiter commutes with a positive or
+    negative factor, so with power-of-two factors (exact in floats) the output of field f
+    is exactly scale[f] times that of field 1, whatever offset field f sits at.
+    """
+    gen = torch.Generator(device).manual_seed(seed)
+    fields = torch.empty((k, *shape), device=device)
+    fields[:2].uniform_(-1, 1, generator=gen)
+    scale = [1.0] + [(-1.0) ** f * 2.0 ** (f - k // 2) for f in range(1, k)]
+    for f in range(2, k):
+        torch.mul(fields[1], scale[f] / scale[1], out=fields[f])
+    return fields, scale
+
+
+def scaling_errors(out, scale, n):
+    """{(field, element offset): max |out[f] - scale[f] / scale[1] out[1]|}, nonzero only."""
+    errors = {}
+    for f in range(2, len(scale)):
+        expected = out[1] * (scale[f] / scale[1])
+        if not torch.equal(out[f], expected):
+            errors[(f, f * n)] = float((out[f] - expected).abs().max())
+        del expected
+    return errors
+
+
 @pytest.mark.parametrize(
     "k, shape, bounds",
     [
@@ -365,58 +396,49 @@ def cellular_flow(nx, ny, amplitude, device):
     ids=["beyond-2^31", "beyond-2^32"],
 )
 def test_fused_advection_of_more_than_2_31_elements(k, shape, bounds):
-    """Each field of a large stack advects as it does alone (small offsets), bit for bit."""
+    """Every field of the stack, wherever it sits, advects exactly as field 1 does."""
     kernel = kernel_module()
     n = shape[0] * shape[1]
-    assert k * n > 2**31 and n < 2**31
-    require_memory(4 * (2 * k * n + 4 * n))  # fields, output, u, v, one field alone
+    assert (k - 1) * n >= 2**31 > n
+    require_memory(4 * (2 * k * n + 4 * n))  # fields, output, u, v, temporaries
     device = default_device()
-    fields = torch.empty((k, *shape), device=device)
-    fields.uniform_(-1, 1, generator=torch.Generator(device).manual_seed(0))
+    fields, scale = scaled_copies(k, shape, device, seed=0)
     vel = cellular_flow(*shape, 3.3, device)  # up to 3.3 cells per unit of s
     out = kernel.advect(fields, vel, vel, vel, 1.0, bounds, limit_from=1, zero_outside=1)
-    for f in [0, 1, *range(k - 4, k)]:  # the first two and the last ones (beyond 2^31)
-        alone = kernel.advect(
-            fields[f : f + 1],
-            vel,
-            vel,
-            vel,
-            1.0,
-            bounds,
-            limit_from=0 if f >= 1 else None,
-            zero_outside=1 if f < 1 else 0,
-        )[0]
-        assert not torch.equal(alone, fields[f]), "the flow did not move anything"
-        if not torch.equal(out[f], alone):
-            diff = float((out[f] - alone).abs().max())
-            pytest.fail(f"field {f} (offset {f * n}) differs by up to {diff}")
-        del alone
+    moved = not torch.equal(out[1], fields[1])
+    # field 1 against the kernel on that field alone: another compiled variant, so
+    # Triton may round differently (~1e-7), while a wrong offset would read other nodes
+    alone = kernel.advect(fields[1:2], vel, vel, vel, 1.0, bounds, limit_from=0)[0]
+    gap = float((out[1] - alone).abs().max())
+    del fields, alone, vel
+    errors = scaling_errors(out, scale, n)
+    del out
+    assert moved, "the flow did not move anything"
+    assert gap < 1e-5, f"field 1 differs from its advection alone by {gap}"
+    assert not errors, f"fields differ from their scaled copy (field, offset): {errors}"
 
 
 @pytest.mark.parametrize(
     "k, shape, m",
     [
         (6, (20801, 20800), 100_000),  # fields beyond 2^31
-        (5, (64, 48), 2**31 // 5 + 4097),  # the output beyond 2^31
+        (5, (64, 48), 2**31 // 4 + 4097),  # the output beyond 2^31
     ],
     ids=["fields-beyond-2^31", "output-beyond-2^31"],
 )
 def test_fused_sampling_of_more_than_2_31_elements(k, shape, m):
     kernel = kernel_module()
     n = shape[0] * shape[1]
-    assert max(k * n, k * m) > 2**31
-    require_memory(4 * (k * n + 2 * m + k * m + 2 * m))
+    assert (k - 1) * max(n, m) >= 2**31 > n
+    require_memory(4 * (k * n + 2 * m + k * m + 2 * m))  # fields, px, py, output, temporaries
     device = default_device()
-    gen = torch.Generator(device).manual_seed(1)
-    fields = torch.empty((k, *shape), device=device).uniform_(-1, 1, generator=gen)
+    fields, scale = scaled_copies(k, shape, device, seed=1)
+    gen = torch.Generator(device).manual_seed(2)
     # positions inside and up to 3 cells beyond every edge
     px = torch.empty(m, device=device).uniform_(-3, shape[0] + 3, generator=gen)
     py = torch.empty(m, device=device).uniform_(-3, shape[1] + 3, generator=gen)
-    bounds = ("open", "wall")
-    out = kernel.sample(fields, px, py, bounds)
-    for f in [0, 1, k - 2, k - 1]:
-        alone = kernel.sample(fields[f : f + 1], px, py, bounds)[0]
-        if not torch.equal(out[f], alone):
-            diff = float((out[f] - alone).abs().max())
-            pytest.fail(f"field {f} differs by up to {diff}")
-        del alone
+    out = kernel.sample(fields, px, py, ("open", "wall"))
+    del fields, px, py
+    errors = scaling_errors(out, scale, m)
+    del out
+    assert not errors, f"fields differ from their scaled copy (field, offset): {errors}"
