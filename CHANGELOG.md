@@ -7,6 +7,8 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 The API that 1.0 will freeze, reviewed: a few names and behaviours change
 now so that they need not change later. See "Migrating to 1.0" below.
 
@@ -293,7 +295,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/petitquentin/vicflow/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/petitquentin/vicflow/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petitquentin/vicflow/compare/v0.1.0...v0.2.0
