@@ -36,7 +36,8 @@ are noted in the CHANGELOG.
 
 **Remaining steps**:
 
-- validate the kernels on fields of more than 2³¹ elements;
+- validate the Metal kernel on fields of more than 2³¹ elements (done for
+  the Triton kernel on CUDA);
 - a release candidate, `1.0.0rc1` (`pip install --pre vicflow`), used for
   real work for a while, then 1.0.0.
 
