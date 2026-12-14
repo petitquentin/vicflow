@@ -65,9 +65,9 @@ See [Running on a GPU](guide/gpu.md).
 
 ## Status
 
-vicflow is in early development (version 0.x). The solver, its fields and
-`vicflow.image` form the stable [public API](reference/index.md); scenes,
-palettes, recipes, sources, particles, scene files and the command line are
+vicflow is in beta (version 0.5): the API that 1.0 will keep stable is in
+place. The solver, its fields and `vicflow.image` form the stable
+[public API](reference/index.md); scenes, palettes, recipes, sources, particles, scene files and the command line are
 public but experimental, and may still change between minor versions, and
 with them the images they make. See [Compatibility](compatibility.md) and
 the [changelog](changelog.md).
