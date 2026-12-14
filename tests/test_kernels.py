@@ -342,6 +342,10 @@ def require_memory(nbytes):
     if device.type == "cuda":
         torch.cuda.empty_cache()
         free = torch.cuda.mem_get_info(device)[0]
+        # a per-process cap (torch.cuda.set_per_process_memory_fraction) binds first
+        total = torch.cuda.get_device_properties(device).total_memory
+        cap = torch.cuda.get_per_process_memory_fraction(device) * total
+        free = min(free, cap - torch.cuda.memory_reserved(device))
     else:
         torch.mps.empty_cache()
         free = torch.mps.recommended_max_memory() - torch.mps.driver_allocated_memory()
@@ -359,11 +363,12 @@ def cellular_flow(nx, ny, amplitude, device):
 
 
 def scaled_copies(k, shape, device, seed):
-    """k fields: field 0 random, field f >= 1 field 1 times scale[f] = +-2^p.
+    """k fields: fields 0 and 1 random, field f >= 2 field 1 times scale[f] / scale[1].
 
-    The kernels are linear in each field and their limiter commutes with a positive or
-    negative factor, so with power-of-two factors (exact in floats) the output of field f
-    is exactly scale[f] times that of field 1, whatever offset field f sits at.
+    The ratios are powers of two, positive and negative. The kernels are linear in each
+    field and their limiter commutes with a positive or negative factor, so (floats being
+    exact under a power-of-two factor) the output of field f is exactly the ratio times
+    that of field 1, whatever offset field f sits at.
     """
     gen = torch.Generator(device).manual_seed(seed)
     fields = torch.empty((k, *shape), device=device)
@@ -386,50 +391,60 @@ def scaling_errors(out, scale, n):
 
 
 @pytest.mark.parametrize(
-    "k, shape, bounds",
+    "k, shape, bounds, beyond",
     [
         # vorticity, density, RGB and one more: the last field starts beyond 2^31
-        (6, (20801, 20800), ("wall", "open")),
-        # 40 fields, beyond 2^32 in all
-        (40, (10400, 10400), ("periodic", "periodic")),
+        (6, (20801, 20800), ("wall", "open"), 2**31),
+        # 40 fields, the last one starting beyond 2^32
+        (40, (10500, 10500), ("periodic", "periodic"), 2**32),
     ],
     ids=["beyond-2^31", "beyond-2^32"],
 )
-def test_fused_advection_of_more_than_2_31_elements(k, shape, bounds):
+def test_fused_advection_of_more_than_2_31_elements(k, shape, bounds, beyond):
     """Every field of the stack, wherever it sits, advects exactly as field 1 does."""
     kernel = kernel_module()
-    n = shape[0] * shape[1]
-    assert (k - 1) * n >= 2**31 > n
+    nx, ny = shape
+    n = nx * ny
+    assert (k - 1) * n >= beyond and n < 2**31
     require_memory(4 * (2 * k * n + 4 * n))  # fields, output, u, v, temporaries
     device = default_device()
     fields, scale = scaled_copies(k, shape, device, seed=0)
     vel = cellular_flow(*shape, 3.3, device)  # up to 3.3 cells per unit of s
     out = kernel.advect(fields, vel, vel, vel, 1.0, bounds, limit_from=1, zero_outside=1)
-    moved = not torch.equal(out[1], fields[1])
-    # field 1 against the kernel on that field alone: another compiled variant, so
-    # Triton may round differently (~1e-7), while a wrong offset would read other nodes
+    # The last field in absolute terms, on a slab of rows far from the x edges, against
+    # a small launch on that slab (rows within 8 cells of the slab's ends differ: its
+    # x ends are open). Another compiled variant, so Triton may round differently.
+    a, b = nx - 300, nx - 100
+    slab = fields[k - 1 : k, a - 8 : b + 8].contiguous()
+    vslab = tuple(c[a - 8 : b + 8].contiguous() for c in vel)
+    small = kernel.advect(slab, vslab, vslab, vslab, 1.0, ("open", bounds[1]), limit_from=0)
+    last_gap = float((out[k - 1, a:b] - small[0, 8:-8]).abs().max()) / abs(scale[k - 1])
+    # field 1 against the kernel on that field alone, at full size
     alone = kernel.advect(fields[1:2], vel, vel, vel, 1.0, bounds, limit_from=0)[0]
     gap = float((out[1] - alone).abs().max())
-    del fields, alone, vel
+    moved = not torch.equal(out[1], fields[1])
+    peak = float(out[1].abs().max())
+    del fields, alone, vel, slab, vslab, small
     errors = scaling_errors(out, scale, n)
     del out
-    assert moved, "the flow did not move anything"
+    assert moved and peak > 0.5, "the kernel did not advect anything"
     assert gap < 1e-5, f"field 1 differs from its advection alone by {gap}"
+    assert last_gap < 1e-5, f"field {k - 1} differs from a small launch by {last_gap} (relative)"
     assert not errors, f"fields differ from their scaled copy (field, offset): {errors}"
 
 
 @pytest.mark.parametrize(
-    "k, shape, m",
+    "k, shape, m, beyond",
     [
-        (6, (20801, 20800), 100_000),  # fields beyond 2^31
-        (5, (64, 48), 2**31 // 4 + 4097),  # the output beyond 2^31
+        (6, (20801, 20800), 100_000, 2**31),  # fields beyond 2^31
+        (5, (64, 48), 2**31 // 4 + 4097, 2**31),  # the output beyond 2^31
     ],
     ids=["fields-beyond-2^31", "output-beyond-2^31"],
 )
-def test_fused_sampling_of_more_than_2_31_elements(k, shape, m):
+def test_fused_sampling_of_more_than_2_31_elements(k, shape, m, beyond):
     kernel = kernel_module()
     n = shape[0] * shape[1]
-    assert (k - 1) * max(n, m) >= 2**31 > n
+    assert (k - 1) * max(n, m) >= beyond and n < 2**31
     require_memory(4 * (k * n + 2 * m + k * m + 2 * m))  # fields, px, py, output, temporaries
     device = default_device()
     fields, scale = scaled_copies(k, shape, device, seed=1)
@@ -437,8 +452,16 @@ def test_fused_sampling_of_more_than_2_31_elements(k, shape, m):
     # positions inside and up to 3 cells beyond every edge
     px = torch.empty(m, device=device).uniform_(-3, shape[0] + 3, generator=gen)
     py = torch.empty(m, device=device).uniform_(-3, shape[1] + 3, generator=gen)
-    out = kernel.sample(fields, px, py, ("open", "wall"))
-    del fields, px, py
+    bounds = ("open", "wall")
+    out = kernel.sample(fields, px, py, bounds)
+    # the last field's last particles in absolute terms, against a small launch
+    tail = slice(m - 100_000, m)
+    small = kernel.sample(fields[k - 1 : k], px[tail], py[tail], bounds)[0]
+    last_gap = float((out[k - 1, tail] - small).abs().max()) / abs(scale[k - 1])
+    peak = float(out[1].abs().max())
+    del fields, px, py, small
     errors = scaling_errors(out, scale, m)
     del out
+    assert peak > 0.5, "the kernel did not sample anything"
+    assert last_gap < 1e-5, f"field {k - 1} differs from a small launch by {last_gap} (relative)"
     assert not errors, f"fields differ from their scaled copy (field, offset): {errors}"

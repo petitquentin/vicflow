@@ -13,6 +13,9 @@ uv run python benchmarks/step_time.py    # ms per step for every available backe
 The test header shows the device and the fused kernel in use. On a GPU, the
 kernel tests fail, rather than skip, when no fused kernel is found; set
 `VICFLOW_ALLOW_NO_FUSED_KERNEL=1` only if that is expected.
+`VICFLOW_LARGE_TESTS=1` also runs the kernel tests on stacks of fields of
+more than 2³¹ and 2³² elements in all; they need about 40 GiB of GPU memory
+and skip when it is not free.
 
 ## Documentation
 
