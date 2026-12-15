@@ -7,6 +7,10 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Added
+- `CITATION.cff`: citation metadata, shown by GitHub ("Cite this repository")
+  and read by Zenodo, which archives each GitHub release with a DOI.
+
 ## [0.5.0] - 2026-12-14
 
 The API that 1.0 will freeze, reviewed: a few names and behaviours change

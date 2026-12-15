@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use vicflow in your work, please cite it using these metadata."
+type: software
+title: "vicflow: a GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
+abstract: >-
+  vicflow is a Python library and command-line tool that simulates two-dimensional
+  incompressible flows at high Reynolds numbers with the vortex-in-cell method, for
+  generative art. It runs on NVIDIA GPUs (CUDA, with a fused Triton advection kernel),
+  Apple Silicon (Metal) and CPUs, with a NumPy reference backend. Flows may be periodic,
+  bounded by no-slip walls or open, carry density (buoyancy) and color, flow past
+  obstacles, and move particles. It is a modern successor of Mark J. Stock's vic2d,
+  validated against it.
+authors:
+  - family-names: Petit
+    given-names: Quentin
+    orcid: "https://orcid.org/0009-0006-8764-9081"
+    affiliation: "Centre de Recherche en Informatique, Mines Paris, PSL University"
+license: GPL-3.0-or-later
+repository-code: "https://github.com/petitquentin/vicflow"
+url: "https://petitquentin.github.io/vicflow/"
+keywords:
+  - fluid simulation
+  - vortex-in-cell
+  - generative art
+  - computational fluid dynamics
+  - GPU
+  - PyTorch
+  - Triton
+  - Metal
+references:
+  - type: software
+    title: "vic2d: A command-line two-dimensional fluid simulator using a novel semi-Lagrangian advection technique"
+    authors:
+      - family-names: Stock
+        given-names: Mark J.
+    repository-code: "https://github.com/markstock/vic2d"
+    year: 2004

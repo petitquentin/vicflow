@@ -509,7 +509,8 @@ case (decaying turbulence, 1024²) with both codes and draws them side by side.
 
 ## Citing
 
-If you use vicflow in your work, please cite it:
+If you use vicflow in your work, please cite it (GitHub's "Cite this
+repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 
 ```bibtex
 @misc{vicflow2026,

@@ -2,7 +2,8 @@
 
 ## Citing vicflow
 
-If you use vicflow in your work, please cite it:
+If you use vicflow in your work, please cite it (GitHub's "Cite this
+repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 
 ```bibtex
 @misc{vicflow2026,
