@@ -14,7 +14,6 @@ authors:
   - family-names: Petit
     given-names: Quentin
     orcid: "https://orcid.org/0009-0006-8764-9081"
-    affiliation: "Centre de Recherche en Informatique, Mines Paris, PSL University"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/petitquentin/vicflow"
 url: "https://petitquentin.github.io/vicflow/"
