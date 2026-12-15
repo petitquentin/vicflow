@@ -525,9 +525,7 @@ repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 ```
 
 The DOI [10.5281/zenodo.25234167](https://doi.org/10.5281/zenodo.25234167)
-stands for every version and resolves to the latest one. Each release is
-archived on Zenodo with its own DOI, to cite the exact version you used
-(0.5.1: [10.5281/zenodo.25234168](https://doi.org/10.5281/zenodo.25234168)).
+stands for every version and resolves to the latest one.
 
 ## Credits
 
