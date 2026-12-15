@@ -2,7 +2,7 @@
 
 *Experimental: the format may still change between minor versions. Files
 say which version they follow (`vicflow = 1`, the default); later versions
-of vicflow will read older files.*
+of Vicflow will read older files.*
 
 A scene file is a [TOML](https://toml.io) file that describes a whole run:
 the initial fields, the parameters, what is added during the run, and what
@@ -89,7 +89,7 @@ Any of `Simulation`'s parameters: `viscosity`, `dt`, `density_diffusivity`,
 `time_order`, `vic2d_mean_flow`, `limiter`, `courant`,
 `check_finite_every`. `viscosity`, `dt`, `density_diffusivity` and
 `color_diffusivity` may be given in cell sizes (`"2e-3 h"`, `"0.5 h"`).
-`diffusivity`, the name of `density_diffusivity` before vicflow 1.0, is
+`diffusivity`, the name of `density_diffusivity` before Vicflow 1.0, is
 still read.
 Without a recipe, the defaults are the recipes': `viscosity = "1e-3 h"`,
 `dt = 0.005` (the largest step) and `courant = 2`.

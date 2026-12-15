@@ -1,4 +1,4 @@
-# vicflow
+# Vicflow
 
 [![PyPI](https://img.shields.io/pypi/v/vicflow)](https://pypi.org/project/vicflow/)
 [![Python](https://img.shields.io/pypi/pyversions/vicflow)](https://pypi.org/project/vicflow/)
@@ -30,9 +30,9 @@ pip install vicflow            # NumPy backend (CPU)
 pip install "vicflow[torch]"   # adds the PyTorch backend: CUDA, Apple Silicon (MPS), CPU
 ```
 
-vicflow needs Python 3.11 or later. With an NVIDIA driver older than 580
+Vicflow needs Python 3.11 or later. With an NVIDIA driver older than 580
 (CUDA 12.x), install PyTorch from https://download.pytorch.org/whl/cu126
-before vicflow: the PyTorch wheels on PyPI need CUDA 13.
+before Vicflow: the PyTorch wheels on PyPI need CUDA 13.
 
 ## Method
 
@@ -257,12 +257,12 @@ image is not (save it as an array if needed).
 JSON header: grid, parameters, time, fields), and `Simulation.load(path)`
 resumes from it, by default where it ran: same backend, device, dtype and
 fused kernel. There the resumed run is bit for bit the one that would have
-carried on (with the same versions of vicflow, NumPy and PyTorch);
+carried on (with the same versions of Vicflow, NumPy and PyTorch);
 `backend=`, `device=` and `dtype=` move it elsewhere (a GPU run finished on
 the CPU, say), and a warning says so when the saved device or kernel is
 missing. A save is written under a temporary name, flushed to disk and then
 renamed, so a crash mid-save leaves the previous file whole. Files of a
-version of vicflow load in all later ones:
+version of Vicflow load in all later ones:
 
 ```python
 for frame in sim.frames(0.01, until=10.0):
@@ -444,7 +444,7 @@ w = sim.to_numpy(sim.vorticity)
 
 ## Replaying a vic2d run
 
-vicflow's defaults favour stable, artefact-free runs over matching vic2d
+Vicflow's defaults favour stable, artefact-free runs over matching vic2d
 bit for bit. To reproduce a vic2d run, pass its conventions explicitly:
 
 ```python
@@ -509,13 +509,13 @@ case (decaying turbulence, 1024²) with both codes and draws them side by side.
 
 ## Citing
 
-If you use vicflow in your work, please cite it (GitHub's "Cite this
+If you use Vicflow in your work, please cite it (GitHub's "Cite this
 repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 
 ```bibtex
 @misc{vicflow2026,
   author       = {Quentin Petit},
-  title        = {vicflow: a {GPU}-accelerated {2D} vortex-in-cell fluid simulator for generative art},
+  title        = {Vicflow: a {GPU}-accelerated {2D} vortex-in-cell fluid simulator for generative art},
   howpublished = {\url{https://github.com/petitquentin/vicflow}},
   year         = {2026}
 }
@@ -523,7 +523,7 @@ repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 
 ## Credits
 
-The numerical method comes from vic2d by Mark J. Stock. If you use vicflow,
+The numerical method comes from vic2d by Mark J. Stock. If you use Vicflow,
 please also cite it:
 
 ```bibtex

@@ -1,9 +1,9 @@
 cff-version: 1.2.0
-message: "If you use vicflow in your work, please cite it using these metadata."
+message: "If you use Vicflow in your work, please cite it using these metadata."
 type: software
-title: "vicflow: a GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
+title: "Vicflow: a GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
 abstract: >-
-  vicflow is a Python library and command-line tool that simulates two-dimensional
+  Vicflow is a Python library and command-line tool that simulates two-dimensional
   incompressible flows at high Reynolds numbers with the vortex-in-cell method, for
   generative art. It runs on NVIDIA GPUs (CUDA, with a fused Triton advection kernel),
   Apple Silicon (Metal) and CPUs, with a NumPy reference backend. Flows may be periodic,

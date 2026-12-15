@@ -1,6 +1,6 @@
 # Development
 
-vicflow is developed on [GitHub](https://github.com/petitquentin/vicflow)
+Vicflow is developed on [GitHub](https://github.com/petitquentin/vicflow)
 with [uv](https://docs.astral.sh/uv/).
 
 ```bash
