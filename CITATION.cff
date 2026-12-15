@@ -1,6 +1,7 @@
 cff-version: 1.2.0
 message: "If you use Vicflow in your work, please cite it using these metadata."
 type: software
+doi: "10.5281/zenodo.25234167"
 title: "Vicflow: a GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
 abstract: >-
   Vicflow is a Python library and command-line tool that simulates two-dimensional

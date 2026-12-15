@@ -7,6 +7,7 @@
 [![CI](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml?query=branch%3Amain)
 [![Docs](https://img.shields.io/badge/docs-petitquentin.github.io%2Fvicflow-blue)](https://petitquentin.github.io/vicflow/)
 [![License](https://img.shields.io/pypi/l/vicflow)](https://github.com/petitquentin/vicflow/blob/main/LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25234167.svg)](https://doi.org/10.5281/zenodo.25234167)
 [![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
 
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
@@ -516,10 +517,17 @@ repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 @misc{vicflow2026,
   author       = {Quentin Petit},
   title        = {Vicflow: a {GPU}-accelerated {2D} vortex-in-cell fluid simulator for generative art},
+  publisher    = {Zenodo},
+  doi          = {10.5281/zenodo.25234167},
   howpublished = {\url{https://github.com/petitquentin/vicflow}},
   year         = {2026}
 }
 ```
+
+The DOI [10.5281/zenodo.25234167](https://doi.org/10.5281/zenodo.25234167)
+stands for every version and resolves to the latest one. Each release is
+archived on Zenodo with its own DOI, to cite the exact version you used
+(0.5.1: [10.5281/zenodo.25234168](https://doi.org/10.5281/zenodo.25234168)).
 
 ## Credits
 

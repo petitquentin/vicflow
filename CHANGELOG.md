@@ -7,6 +7,10 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Added
+- A DOI on Zenodo: 10.5281/zenodo.25234167 for every version (README badge, citing
+  page, `CITATION.cff`); each release has its own (0.5.1: 10.5281/zenodo.25234168).
+
 ## [0.5.1] - 2026-12-15
 
 Citation metadata, so that each release is archived on Zenodo with a DOI.

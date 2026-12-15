@@ -9,10 +9,17 @@ repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 @misc{vicflow2026,
   author       = {Quentin Petit},
   title        = {Vicflow: a {GPU}-accelerated {2D} vortex-in-cell fluid simulator for generative art},
+  publisher    = {Zenodo},
+  doi          = {10.5281/zenodo.25234167},
   howpublished = {\url{https://github.com/petitquentin/vicflow}},
   year         = {2026}
 }
 ```
+
+The DOI [10.5281/zenodo.25234167](https://doi.org/10.5281/zenodo.25234167)
+stands for every version and resolves to the latest one. Each release is
+archived on Zenodo with its own DOI, to cite the exact version you used
+(0.5.1: [10.5281/zenodo.25234168](https://doi.org/10.5281/zenodo.25234168)).
 
 ## vic2d
 
