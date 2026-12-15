@@ -23,14 +23,14 @@ for frame in sim.frames(0.01, until=10.0):  # numbering goes on from the saved t
 
 By default, `load` resumes where the run ran: same backend, device, dtype
 and fused kernel. There the resumed run is bit for bit the one that would
-have carried on (with the same versions of vicflow, NumPy and PyTorch).
+have carried on (with the same versions of Vicflow, NumPy and PyTorch).
 `backend=`, `device=` and `dtype=` move it elsewhere (a GPU run finished on
 the CPU, say), and a warning says so when the saved device or kernel is
 missing.
 
 A save is written under a temporary name, flushed to disk and then renamed,
 so a crash mid-save leaves the previous file whole. The format is versioned:
-files of a version of vicflow load in all later ones.
+files of a version of Vicflow load in all later ones.
 
 The file is a NumPy `.npz` archive: one array per field, and a `header`
 entry holding a JSON object (the format and its version, the grid, every

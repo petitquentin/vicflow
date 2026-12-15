@@ -1,6 +1,6 @@
 # Installation
 
-vicflow needs Python 3.11 or later (tested up to 3.14). It is on [PyPI](https://pypi.org/project/vicflow/):
+Vicflow needs Python 3.11 or later (tested up to 3.14). It is on [PyPI](https://pypi.org/project/vicflow/):
 
 ```bash
 pip install vicflow            # NumPy backend (CPU)
@@ -25,7 +25,7 @@ The NumPy backend works alone: PyTorch is optional.
 
 The PyTorch wheels on PyPI need CUDA 13, that is an NVIDIA driver 580 or
 later. With an older driver (CUDA 12.x), install PyTorch from PyTorch's own
-index first, then vicflow:
+index first, then Vicflow:
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cu126
@@ -39,7 +39,7 @@ through Triton too, but are untested.
 ## Apple Silicon
 
 The PyTorch wheels for macOS include the MPS backend: `pip install
-"vicflow[torch]"` is enough. vicflow compiles its Metal kernel at start-up.
+"vicflow[torch]"` is enough. Vicflow compiles its Metal kernel at start-up.
 MPS has no float64: runs on it are in float32.
 
 ## Checking the installation
@@ -70,7 +70,7 @@ The next page runs a [first simulation](quickstart.md).
 
 ## From source
 
-vicflow is developed with [uv](https://docs.astral.sh/uv/):
+Vicflow is developed with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/petitquentin/vicflow

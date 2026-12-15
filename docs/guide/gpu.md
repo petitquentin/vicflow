@@ -29,7 +29,7 @@ The semi-Lagrangian advection, the most expensive part of a step, runs as
 one fused native kernel on GPUs: Triton on NVIDIA (AMD/ROCm should work
 through Triton but is untested), Metal on Apple Silicon. The kernel is
 compiled and checked against plain PyTorch on a small case when the
-backend starts. If it cannot be built or disagrees, vicflow warns
+backend starts. If it cannot be built or disagrees, Vicflow warns
 (`RuntimeWarning: fused advection kernel unavailable`) and runs the
 advection in plain PyTorch, about 20 times slower. The same kernel samples
 the velocity at particles. There is no fused kernel in float64 or on the

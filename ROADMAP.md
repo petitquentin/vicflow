@@ -1,6 +1,6 @@
 # Roadmap
 
-Where vicflow is heading. The [CHANGELOG](CHANGELOG.md) lists what each
+Where Vicflow is heading. The [CHANGELOG](CHANGELOG.md) lists what each
 release actually did.
 
 ## Toward 1.0
