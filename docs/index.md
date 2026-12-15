@@ -1,8 +1,8 @@
-# vicflow
+# Vicflow
 
 **A GPU-accelerated 2D vortex-in-cell fluid simulator for generative art.**
 
-vicflow simulates incompressible flows at Reynolds numbers in the millions,
+Vicflow simulates incompressible flows at Reynolds numbers in the millions,
 on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
 streets, particle trails. It is a modern successor of Mark J. Stock's
@@ -65,12 +65,12 @@ See [Running on a GPU](guide/gpu.md).
 
 ## Status
 
-vicflow is in beta (version 0.5): the API that 1.0 will keep stable is in
+Vicflow is in beta (version 0.5): the API that 1.0 will keep stable is in
 place. The solver, its fields and `vicflow.image` form the stable
 [public API](reference/index.md); scenes, palettes, recipes, sources, particles, scene files and the command line are
 public but experimental, and may still change between minor versions, and
 with them the images they make. See [Compatibility](compatibility.md) and
 the [changelog](changelog.md).
 
-vicflow is free software, under the GPL-3.0-or-later license, like vic2d.
+Vicflow is free software, under the GPL-3.0-or-later license, like vic2d.
 If you use it in your work, please [cite it](citing.md).

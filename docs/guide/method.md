@@ -1,6 +1,6 @@
 # The method
 
-vicflow solves the two-dimensional incompressible Navier-Stokes equations in
+Vicflow solves the two-dimensional incompressible Navier-Stokes equations in
 vorticity form. The state of the flow is its vorticity $\omega$ on a uniform
 grid; the velocity $\mathbf{u} = (u, v)$ follows from it:
 
@@ -53,7 +53,7 @@ Each axis is periodic, bounded by no-slip walls, or open
 
 ## Differences from vic2d
 
-vicflow's defaults favour stable, artefact-free runs over matching vic2d bit
+Vicflow's defaults favour stable, artefact-free runs over matching vic2d bit
 for bit; each difference is an option, and [Replaying a vic2d
 run](vic2d.md) lists them.
 

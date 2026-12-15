@@ -1,4 +1,4 @@
-site_name: vicflow
+site_name: Vicflow
 site_description: GPU-accelerated 2D vortex-in-cell fluid simulator for generative art
 site_url: https://petitquentin.github.io/vicflow/
 repo_url: https://github.com/petitquentin/vicflow

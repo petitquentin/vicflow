@@ -7,6 +7,18 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-15
+
+Citation metadata, so that each release is archived on Zenodo with a DOI.
+
+### Added
+- `CITATION.cff`: citation metadata, shown by GitHub ("Cite this repository")
+  and read by Zenodo, which archives each GitHub release with a DOI.
+
+### Changed
+- The documentation writes the project's name Vicflow (the package, the
+  module and the command stay `vicflow`).
+
 ## [0.5.0] - 2026-12-14
 
 The API that 1.0 will freeze, reviewed: a few names and behaviours change
@@ -295,7 +307,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/petitquentin/vicflow/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/petitquentin/vicflow/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/petitquentin/vicflow/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/petitquentin/vicflow/compare/v0.2.0...v0.3.0
