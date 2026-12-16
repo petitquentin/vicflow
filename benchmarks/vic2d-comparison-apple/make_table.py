@@ -126,7 +126,7 @@ p2 = {k: v for k, v in summ.items() if k[0] == "p2"}
 if p2:
     cfgs = sorted({k[1] for k in p2})
     threads = sorted({k[2] for k in p2})
-    print("## Thread scaling: 4096², 20 steps, s/step (median of steps 3-20)\n")
+    print("## Thread scaling: 4096², 20 steps, s/step (mean of steps 3-20)\n")
     print("| Threads | " + " | ".join(NAMES.get(c, c) for c in cfgs) + " |")
     print("|---|" + "---|" * len(cfgs))
     for t in threads:
