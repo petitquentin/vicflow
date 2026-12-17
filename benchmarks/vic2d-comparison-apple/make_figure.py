@@ -108,11 +108,13 @@ if gpu:
     ax.axhline(y, color=SERIES["mps"][1], linewidth=2, linestyle=(0, (4, 2)))
     ax.annotate("vicflow GPU", (1, y), xytext=(0, 4), textcoords="offset points", fontsize=8)
 logy(ax)
-ax.set_xticks([1, 2, 4, 6, 8, 12, 18])
+ax.set_xscale("log", base=2)
+ax.set_xticks([1, 2, 4, 6, 8, 12, 18], ["1", "2", "4", "6", "8", "12", "18"])
+ax.xaxis.set_minor_locator(plt.NullLocator())
 style(
     ax, "Thread scaling, 4096²", "CPU threads (6 Super + 12 Performance cores)", "s per step (log)"
 )
-ax.set_xlim(0, 22)
+ax.set_xlim(0.85, 60)
 
 # 2 and 3: the scenario
 p3 = sorted((k for k in groups if k[0] == "p3"), key=lambda k: -med(k, "wall_s"))
@@ -131,8 +133,10 @@ if p3:
         txt = f"{w:.0f} s" if w < 120 else f"{w / 60:.1f} min"
         ax.annotate(txt, (w, y), xytext=(3, 0), textcoords="offset points", va="center", fontsize=8)
     ax.set_yticks(list(ys), [bar_label(k) for k in p3])
-    logy(ax, "x")
-    style(ax, "Scenario: 4096², 164 steps (t = 2)", "time to solution, s (log)", "")
+    ax.set_xscale("log")
+    ax.set_xticks([10, 60, 300, 1200, 3600], ["10 s", "1 min", "5 min", "20 min", "1 h"])
+    ax.xaxis.set_minor_locator(plt.NullLocator())
+    style(ax, "Scenario: 4096², 164 steps (t = 2)", "time to solution (log)", "")
     ax.grid(False, axis="y")
 
     ax = axes[2]
@@ -146,7 +150,6 @@ if p3:
     ax.set_yticks(list(ys), [""] * len(p3))
     style(ax, "Memory of the scenario", "physical footprint, GiB (bar: mean, tick: peak)", "")
     ax.grid(False, axis="y")
-    ax.legend(frameon=False, loc="lower right")
 
 # 4. sizes
 ax = axes[3]
@@ -164,8 +167,10 @@ for cfg in ("ser", "cpu", "mps"):
                 va="center", fontsize=8)  # fmt: skip
 logy(ax)
 ax.set_xscale("log", base=2)
-ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}²"))
-style(ax, "Grid size (best CPU settings)", "grid", "s per step (log)")
+ax.set_xticks([1024, 2048, 4096, 8192, 16384], ["1k²", "2k²", "4k²", "8k²", "16k²"])
+ax.xaxis.set_minor_locator(plt.NullLocator())
+ax.set_xlim(800, 50000)
+style(ax, "Grid size (best CPU settings)", "grid (k = 1024)", "s per step (log)")
 
 fig.tight_layout()
 fig.savefig(out, dpi=150)

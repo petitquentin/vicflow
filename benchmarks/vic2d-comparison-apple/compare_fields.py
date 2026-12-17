@@ -2,7 +2,7 @@
 vicflow's float64 NumPy run.
 
 vic2d's fields come from its 16-bit images (run.py with SAVE_VIC2D=1 VSCALE=<v>), vicflow's
-from final.npz (SAVE=1). Prints JSON and writes it to $BENCH/fields.json.
+from final.npz (SAVE=1). Prints JSON and writes it to $BENCH/fields-<VIC2D_LABEL>.json.
 
 Usage: python compare_fields.py VIC2D_LABEL STEP VSCALE REF_LABEL LABEL [LABEL ...]
 """
@@ -69,5 +69,5 @@ report["max_abs_vorticity"] = {n: float(np.abs(f["vorticity"]).max()) for n, f i
 report["vorticity_clipped_fraction_in_vic2d_image"] = {
     n: float(np.mean(np.abs(f["vorticity"]) > vscale)) for n, f in fields.items() if n != "vic2d"
 }
-(bench / "fields.json").write_text(json.dumps(report, indent=1))
+(bench / f"fields-{vic2d_label}.json").write_text(json.dumps(report, indent=1))
 print(json.dumps(report, indent=1))
