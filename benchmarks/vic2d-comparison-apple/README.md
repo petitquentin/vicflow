@@ -12,12 +12,12 @@ a 48-core Xeon socket, no GPU). Recorded 2026-12-16 and 17.
 - **vicflow on the GPU takes 12 s**, against 7.2 min for vic2d at its best thread count
   (35× faster) and 19.6 min for vic2d on one thread (97×). It uses **14× less energy** than
   vic2d at its best setting (0.69 kJ against 9.8 kJ above idle).
-- **vicflow on the CPU is faster than vic2d** on this machine, at every thread count:
+- **vicflow on the CPU is faster than vic2d** on this machine at 4096², at every thread count:
   12.5 min against 19.6 min on one thread, 4.3 min against 7.2 min on 18 threads. Neither
   scales well past 6 threads (18 threads: 16 % parallel efficiency for both).
-- **vicflow needs 6.5× (CPU) to 9× (GPU) more memory**: peak footprint 8.7 GiB on the CPU,
+- **vicflow needs 6.4× (CPU) to 9× (GPU) more memory**: peak footprint 8.7 GiB on the CPU,
   12.0 GiB on the GPU, against 1.34 GiB for vic2d (86 bytes per cell against 550 to 770).
-  The pure PyTorch GPU path (no fused kernel) needs 15.0 GiB and is 7.5× slower than the
+  The pure PyTorch GPU path (no fused kernel) needs 15.0 GiB and takes 7.4× longer (8.9× per step) than the
   Metal kernel.
 - **Same physics while the flow is resolved in time**: after 30 steps, vorticity correlation
   0.99975 and max |u| within 0.15 % between vic2d and vicflow; every vicflow variant (NumPy
@@ -93,9 +93,11 @@ Three vic2d builds (`build_vic2d_macos.sh`):
   0.25 s through `proc_pid_rusage` (mean and peak), and the peaks from `/usr/bin/time -l`.
   On the GPU, `torch.mps.driver_allocated_memory()` is also recorded.
 - **Power and energy**: `macmon pipe` every 0.5 s. "Power above idle" is macmon's
-  `all_power` (CPU + GPU + memory, the whole chip) during the step loop, minus its mean in a
+  `all_power` (the whole chip, including CPU, GPU and memory) during the step loop, minus its mean in a
   60 s idle measurement taken at the start of the same phase (0.42 to 0.65 W). "Energy above
-  idle" = that power × the time of the step loop. macmon measures the whole machine, not
+  idle" = that power × the time of the step loop (the sum of the step times). The final
+  fields of repetition 1 are saved after the timed loop, which adds about 0.04 s to its time
+  to solution. macmon measures the whole machine, not
   the process; the machine was otherwise idle.
 - **Phases** (`phase1.sh` to `phase4.sh`, chained by `campaign.sh`; driver `run.py`):
   1. calibration: 10 steps of every configuration at 4096²;
@@ -107,7 +109,8 @@ Three vic2d builds (`build_vic2d_macos.sh`):
   4. grid sizes, 1024² to 8192² (100 steps up to 2048², 30 beyond), 12288² on the GPU only.
 - **Accuracy** (`accuracy.sh`, not timed): the final fields (vorticity, density, color) of
   every configuration at steps 30 and 60, and at the end of the scenario, against vic2d's
-  16-bit images and against vicflow's NumPy float64 run (`compare_fields.py`).
+  images (16-bit vorticity and color, 8-bit density) and against vicflow's NumPy float64 run
+  (`compare_fields.py`).
 
 ## Results
 
@@ -130,9 +133,12 @@ to 95th percentiles of the single steps):
 | vicflow NumPy, float64 (the reference) | 1 | 59.4 min | 21.7 [21.5-22.2] | 0.33× | 12.1 GiB | 9.7 GiB | 17 W | 58.9 kJ (359 J/step) |
 | vicflow NumPy, float32 | 1 | 61.0 min | 22.3 [22.1-22.6] | 0.32× | 9.0 GiB | 7.4 GiB | 16 W | 58.4 kJ (356 J/step) |
 
-The repetitions agree within 1 %. Start-up (imports, inputs, Metal kernel check) takes 2 to
-3 s for vicflow, 4 to 5 s for vic2d. vic2d's step cost varies by 2.6× from step to step
-(MUDPACK iterates to a tolerance: 1.2 to 3.2 s on 18 threads), vicflow's by 15 % at most.
+The repetitions agree within 1.1 %. Start-up (imports, inputs, Metal kernel check) takes 2
+to 3 s for vicflow, about 1 s for vic2d; the rest of vic2d's "init" column (time to
+solution minus the sum of its step times) is about 0.02 s per step that vic2d's own step
+timer leaves out (its statistics), so its s/step is underestimated by about 1 %. vic2d's
+step cost varies by 2.6× from step to step (MUDPACK iterates to a tolerance: 1.2 to 3.2 s on
+18 threads), vicflow's by 15 % (5th to 95th percentile).
 
 Memory per grid cell (peak footprint / 4096²): vic2d 86 bytes; vicflow CPU 554; vicflow GPU
 770 (of which 545 allocated by the Metal driver); pure PyTorch GPU 960; NumPy float64 777,
@@ -178,12 +184,13 @@ cheaper steps of vic2d: compare 2.3 s at 4096² with 2.59 s over the scenario):
 
 On 18 threads vic2d is faster than vicflow CPU up to 2048² (2× at 1024²), slower from 4096²
 on: its cost grows faster than the number of cells. vicflow's costs grow like the number of
-cells. The GPU is 16 to 26× faster than the best CPU setting, and reaches 12288² (151
+cells. The GPU is 16 to 25× faster than the best CPU setting, and reaches 12288² (151
 million cells) in 94 GiB.
 
 ### Same physics
 
-Final fields against vic2d (16-bit images, `-vscale 400` at steps 30 and 60: no clipping)
+Final fields against vic2d's images (vorticity and color in 16 bits, `-vscale 400` at steps
+30 and 60: no clipping; density in 8 bits, which vic2d always uses for it)
 and against vicflow's NumPy float64 run; correlation, and rms difference relative to the rms
 of the reference. "vicflow" is every run with vic2d's scheme (NumPy, CPU, GPU with and
 without the fused kernel); the run with vicflow's defaults is a different scheme and is left
@@ -191,13 +198,15 @@ out:
 
 | | Courant number (vic2d) | max \|u\|: vic2d / vicflow | vicflow vs vic2d: vorticity | density | color | vicflow variants vs NumPy float64: vorticity |
 |---|---|---|---|---|---|---|
-| step 30 (t = 0.37) | 1.9 | 0.03305 / 0.03300 | corr 0.99975, 2.2 % | corr 0.99998, 0.6 % | corr 1.0000, 0.04 % | corr 1.0000, 0.007 % |
-| step 60 (t = 0.73) | 7.9 | 0.1544 / 0.1510 | corr 0.874, 50 % | corr 0.996, 8.7 % | corr 0.9986, 3.2 % | corr 0.99996, 0.9 % |
+| step 30 (t = 0.37) | 1.7 | 0.03305 / 0.03300 | corr 0.99975, 2.2 % | corr 0.99998, 0.6 % | corr 1.0000, 0.04 % | corr 1.0000, 0.007 % |
+| step 60 (t = 0.73) | 7.7 | 0.1544 / 0.1510 | corr 0.874, 50 % | corr 0.996, 8.7 % | corr 0.9986, 3.2 % | corr 0.99996, 0.9 % |
 | step 164 (t = 2) | 176 | 3.5 / 10.0-11.5 | not comparable (vic2d's image saturates) | corr 0.72-0.78 | corr 0.90-0.92 | corr 0.29-0.53 |
 
 - **While the time step resolves the flow** (Courant number below a few cells), vicflow
   reproduces vic2d: at step 30 the fields agree to 2 % in vorticity (which lives in thin
-  layers, where a small shift makes a large difference), better in density and color. The
+  layers, where a small shift makes a large difference) and better in color; the density
+  difference (0.6 %) is that of vic2d's 8-bit image (rms of the rounding: 0.0023, measured
+  0.0021), so it only bounds the true difference. The
   vicflow variants agree with one another to roundoff (float32 against float64): CPU, GPU
   with and without the fused kernel give the same fields.
 - **From step 60**, vic2d and vicflow drift apart in vorticity (correlation 0.87; density and
@@ -206,10 +215,10 @@ out:
   MUDPACK's iterative Poisson solve (to a tolerance) against vicflow's exact FFT solve is
   one candidate.
 - **At t = 2** the fixed step is far beyond the stability of the flow (Courant number 176,
-  vorticity maxima of 9 000 in vic2d and 32 000 to 40 000 in vicflow): every run differs
-  from every other, vicflow's float32 and float64 runs included. The images still look
-  alike in their large structures (color correlation 0.9), as art; numerically, only the
-  cost is meaningful there. vicflow's defaults (second-order time stepping and a limiter on
+  vorticity maxima of 8 900 in vic2d, from its `stat.dat` in `results/`, and 32 000 to
+  40 000 in vicflow): every run differs
+  from every other, vicflow's float32 and float64 runs included. The color fields remain
+  correlated (0.9), but numerically only the cost is meaningful there. vicflow's defaults (second-order time stepping and a limiter on
   the scalars) keep this flow bounded (max |u| = 1.05 at t = 2), which is why they are the
   defaults.
 
@@ -219,16 +228,19 @@ The per-pair numbers are in `results/fields-*.json`.
 
 1. **No thread pinning on macOS.** The scheduler places threads (Super cores first);
    per-cluster activity is recorded, not controlled.
-2. **Other processes.** macOS ran its own services during some runs; each run records what it
-   saw. Runs with a process above half a core in at least one 20 s sample: Spotlight
-   (`corespotlightd`, up to 2.6 cores) during `p3-np64-r1` and `p3-ser-t1-r2`, a malware scan
-   (`XProtect`, one core) during `p4-np64-n2048`, and single samples of system services
-   (`mediaanalysisd`, `launchd`, Metal's shader compiler) at 0.25 to 0.7 core in seven
-   others. All are single-threaded runs or short spikes on an 18-core machine; their times
-   match their repetitions or the calibration within 1 %, and they are kept. (The snapshots
-   taken before and after each run, `busy_processes`, also list the driver's own Python.) Twice the
-   campaign was paused for other work on the machine; the runs cut by a pause were discarded
-   (`results/discarded.jsonl`) and run again.
+2. **Other processes.** macOS ran its own services during some runs; each run records them
+   (`busy_during`: processes above 20 % of a core, sampled every 20 s, without the driver's
+   own Python, which the before/after snapshots `busy_processes` do list). Notable: Spotlight
+   (`corespotlightd`) at up to 2.6 cores in one sample of `p3-ser-t1-r2` and 1.3 cores in
+   `p3-np64-r1`; a malware scan (`XProtect`, about one core in eight samples, plus `trustd`)
+   during `p4-np64-n2048`; single samples of system services (`mediaanalysisd`, `launchd`,
+   `PerfPowerServices`, Metal's shader compiler) at 0.2 to 0.7 core in seven other runs. All
+   are single-threaded runs or short samples on an 18-core machine; where a repetition or the
+   calibration exists, the times agree within 1 %, and the runs are kept (`p4-np64-n2048`
+   has no counterpart to check against). `results/discarded.jsonl` holds three runs left out:
+   `p2-gnuser-t6` and `p2-gnuomp-t6`, complete but run while another job used the machine
+   (both redone in `phase2b.sh`), and `p3-np64-r1`, cut by a pause the user asked for and run
+   again. The campaign was paused twice for other work on the machine.
 3. **Run lengths.** The scenario is short on the GPU (12 s): the power and energy values of
    the GPU runs average over 20 macmon samples. Thread and size sweeps use 20 to 100 steps
    from the start of the flow; vic2d's step cost depends on which steps are measured.
@@ -244,11 +256,14 @@ The per-pair numbers are in `results/fields-*.json`.
 ## Results files
 
 - `results/results.jsonl`: one JSON line per run, every step's time, memory, CPU, power,
-  per-cluster activity, other busy processes; `results/discarded.jsonl`: runs cut by a pause.
+  per-cluster activity, other busy processes; `results/discarded.jsonl`: runs left out (see
+  Limitations).
 - `results/tables.md`, `results/summary.csv`: the tables, regenerated by `make_table.py`.
 - `results/memory.csv.gz`, `results/power.csv.gz`: the memory (0.25 s) and power (0.5 s)
   series of every run (`pack_series.py`).
-- `results/fields-*.json`: the field comparisons; `results/*.log`: the campaign logs.
+- `results/fields-*.json`: the field comparisons; `results/vic2d-stat-p3-ser-t18-r1.dat`: vic2d's
+  own per-step log of one scenario run (time, kinetic energy, max vorticity, max velocity,
+  Courant number, step time); `results/*.log`: the campaign logs.
 
 ## Reproduce
 

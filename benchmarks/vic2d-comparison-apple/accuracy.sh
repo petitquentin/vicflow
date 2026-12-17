@@ -1,7 +1,7 @@
 #!/bin/bash
 # Accuracy pass (not timed), after the campaign: final fields of every configuration at
 # steps 30 and 60 of the scenario, while the flow is still resolved in time (vic2d's Courant
-# number is 1.9 at step 30 and 7.9 at step 60, 176 at step 164), then compare_fields.py.
+# number is 1.7 after 30 steps, 7.7 after 60, 176 after 164), then compare_fields.py.
 cd "$(dirname "$0")"; R="$VICFLOW_PY run.py"; N=4096
 for s in 30 60; do
   SAVE_VIC2D=1 VSCALE=400 $R acc$s-ser-t18 vic2d-ser $N $s 18
