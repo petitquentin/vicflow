@@ -20,7 +20,7 @@ uv version X.Y.Z                      # pyproject.toml and uv.lock
 ```
 
 - `CHANGELOG.md`: move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`
-  with a one-line summary; "Changed results" and "Migrating" sections when they
+  with a one-line summary (this section becomes the GitHub release notes); "Changed results" and "Migrating" sections when they
   apply; update the compare links at the bottom.
 - `ROADMAP.md`: drop what this version does.
 - For `1.0.0rc1` and later: classifier `Development Status :: 5 - Production/Stable`.
@@ -72,6 +72,9 @@ out. The timings of such a run are not meaningful.
 
 ## 3. Dry run on TestPyPI
 
+Required for every major or minor version (`X.Y.0`) and every pre-release
+(`1.0.0rc1`); optional for a patch version (`X.Y.Z`, Z > 0).
+
 Push the release branch, then run the Publish workflow by hand on it (Actions →
 Publish → Run workflow → `release/X.Y.Z`). It runs CI, then publishes
 `X.Y.Z.devN` (N = the run number) to TestPyPI. Repeat as needed: each run gets
@@ -111,10 +114,15 @@ checks as in step 2.
    environment before uploading. **Tags `v*` cannot be moved or deleted**
    (repository ruleset): check the tagged commit before pushing. A mistake
    after that is fixed by a new patch version.
-4. Approve the `pypi` deployment.
-5. Create the GitHub release from the tag, with the CHANGELOG section as
-   notes (mark release candidates as pre-releases). Zenodo archives GitHub
-   *releases*, not tags: without one, the version gets no DOI.
+4. Approve the `pypi` deployment. Once PyPI serves the version, the workflow
+   creates the GitHub release itself: the tag's CHANGELOG section as notes,
+   the wheel and sdist attached, marked as a pre-release for `rc`/`a`/`b`
+   versions. Zenodo archives GitHub *releases*, not tags: that release is
+   what gives the version its DOI. The notes are extracted before anything
+   is published: a missing CHANGELOG section fails the build, not the
+   release. If the release job fails after PyPI succeeded, rerun it from the
+   Actions page (delete first any draft release it left behind: `gh release
+   create` uploads the files to a draft, then publishes it).
 
 ## 5. Check the published version
 
@@ -122,6 +130,7 @@ checks as in step 2.
   `pip install "vicflow[torch,preview]==X.Y.Z"` (`--pre` for a release
   candidate), then the tests of `git archive vX.Y.Z` as in step 3. PyPI's
   index and uv's cache can lag a few minutes (`uv pip install --refresh`).
+- The GitHub release exists, with the right notes and pre-release flag.
 - The documentation site (published from `main` by the Docs workflow) shows
   the new version.
 - Zenodo lists the new version under the concept DOI, with the right title,
