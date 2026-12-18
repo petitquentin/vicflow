@@ -9,7 +9,9 @@ change the API or the default results.
 
 ### Changed
 - `recipes.stripes` uses the `dusk` palette by default (was `ember`), and the
-  example scene `examples/scenes/stripes.toml` uses `dusk` and seed 3.
+  example scene `examples/scenes/stripes.toml` uses `dusk` and seed 3. The
+  density follows the colors' lightness, so the default flow changes too, not
+  only its colors.
 - `Simulation(vic2d_mean_flow=...)` is experimental: it may change in a
   minor version, also after 1.0.
 - The page "Replaying a vic2d run" is now "Vicflow and vic2d": what Vicflow

@@ -5,9 +5,9 @@
 
 ``render`` runs each scene of ``examples/scenes/`` with the ``vicflow`` command
 to the time shown in the gallery and copies that frame to ``<out>/<name>.png``
-(16-bit). The runs themselves stay in ``<out>/runs/``. Turbulent flows are
-chaotic: another device or resolution gives a different image of the same
-flow, not the same pixels.
+(as the scene writes it, 8 or 16 bits). The runs themselves stay in
+``<out>/runs/``. Turbulent flows are chaotic: another device or resolution
+gives a different image of the same flow, not the same pixels.
 
 ``web`` makes the files the documentation shows (it needs Pillow): a WebP at
 most --size pixels along the longer side, opened when the image is clicked, and
@@ -15,6 +15,7 @@ a thumbnail of the same height for every image in ``thumbs/``.
 """
 
 import argparse
+import math
 import shutil
 import subprocess
 import sys
@@ -57,16 +58,16 @@ def render(args) -> None:
         # write the first and the last frame only: encoding every frame takes longer
         # than the simulation at 2048 cells
         spec = Scene.from_file(SCENES / scene).spec
-        last = round(until / spec["run"]["interval"])
+        last = math.floor(until / spec["run"]["interval"] + 1e-9)  # as the runner does
         for i in range(len(spec["images"])):
             command += ["--set", f"images.{i}.every={last}"]
         if spec.get("raw"):
             command += ["--set", f"raw.every={last}"]
         print(" ".join(command[2:]), flush=True)
         subprocess.run(command, check=True)
-        last = sorted((run / "images" / field).glob("*.png"))[-1]
-        shutil.copy(last, args.out / f"{name}.png")
-        print(f"{name}: {last.name} -> {args.out / f'{name}.png'}", flush=True)
+        frame = run / "images" / field / f"{field}_{last:05d}.png"
+        shutil.copy(frame, args.out / f"{name}.png")
+        print(f"{name}: {frame.name} -> {args.out / f'{name}.png'}", flush=True)
 
 
 def web(args) -> None:
