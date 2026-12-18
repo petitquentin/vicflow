@@ -23,7 +23,7 @@ pip install "vicflow[torch]"
 from vicflow import Simulation, recipes
 from vicflow.image import write_image
 
-scene = recipes.stripes(1024, palette="dusk", seed=19)
+scene = recipes.stripes(1024, seed=3)
 sim = Simulation(**scene, backend="torch")
 for frame in sim.frames(0.05, until=recipes.DURATIONS["stripes"]):
     write_image(f"frame{frame:03d}.png", sim.color, bits=16)

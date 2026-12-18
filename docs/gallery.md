@@ -9,7 +9,7 @@ Images made with Vicflow, straight from the simulation's color field (or
 its particle trails), with no retouching unless the caption says so. Click
 an image to see it at full size.
 
-## Large canvases
+## High-definition flows
 
 Bigger pieces, made with the same tools as the examples below and left to
 grow into very large images. Click one to step inside and explore its details.
@@ -28,34 +28,34 @@ painted on the image afterwards.
 </figure>
 
 <figure markdown>
-[![A spiral of orange, cream and blue stripes in a square basin, broken into fine turbulence](assets/gallery/thumbs/gyre.webp){ width=720 height=720 loading=lazy }](assets/gallery/gyre.webp){ .glightbox data-type="image" data-title="Gyre" data-description="14 336² cells, t = 2.5, 8 368 steps, 1.5 h" }
+[![A spiral of orange, cream and blue stripes in a square basin, broken into fine turbulence](assets/gallery/thumbs/spirale.webp){ width=720 height=720 loading=lazy }](assets/gallery/spirale.webp){ .glightbox data-type="image" data-title="Spirale" data-description="14 336² cells, t = 2.5, 8 368 steps, 1.5 h" }
 <figcaption markdown>
-**Gyre.** One large vortex in a closed basin winds hundreds of stripes into a
+**Spirale.** One large vortex in a closed basin winds hundreds of stripes into a
 spiral; their buoyancy (light colors are light fluid) and the walls break it
-into fine turbulence. 14 336² cells, t = 2.5, 8 368 steps, 1.5 hours.
+into fine turbulence. 14 336² cells, t = 2.5, 8 368 steps, 1.5 hours.
 </figcaption>
 </figure>
 
 <figure markdown>
-[![Drops of saturated colors on a black background, stretched into filaments and spirals](assets/gallery/thumbs/nebuleuse.webp){ width=720 height=720 loading=lazy }](assets/gallery/nebuleuse.webp){ .glightbox data-type="image" data-title="Nébuleuse" data-description="16 384² cells, t = 3, 24 266 steps, 3.6 h" }
+[![Drops of saturated colors on a black background, stretched into filaments and spirals](assets/gallery/thumbs/nebuleuse.webp){ width=720 height=720 loading=lazy }](assets/gallery/nebuleuse.webp){ .glightbox data-type="image" data-title="Nébuleuse" data-description="16 384² cells, t = 3, 24 266 steps, 3.6 h" }
 <figcaption markdown>
 **Nébuleuse.** 110 drops of saturated color on a night background, torn
-apart by a swarm of vortices of every size. 16 384² cells, periodic, t = 3,
+apart by a swarm of vortices of every size. 16 384² cells, periodic, t = 3,
 24 266 steps, 3.6 hours.
 </figcaption>
 </figure>
 
 <figure markdown>
-[![Bands of orange, grey and brown lava mixed by rising and sinking plumes](assets/gallery/thumbs/magma.webp){ width=720 height=720 loading=lazy }](assets/gallery/magma.webp){ .glightbox data-type="image" data-title="Magma" data-description="14 336² cells, t = 3.2, 9 539 steps, 2.6 h" }
+[![Bands of orange, grey and brown lava mixed by rising and sinking plumes](assets/gallery/thumbs/lave.webp){ width=720 height=720 loading=lazy }](assets/gallery/lave.webp){ .glightbox data-type="image" data-title="Lave" data-description="14 336² cells, t = 3.2, 9 539 steps, 2.6 h" }
 <figcaption markdown>
-**Magma.** The [`stripes` recipe](guide/recipes.md) in lava colors: the
+**Lave.** The [`stripes` recipe](guide/recipes.md) in lava colors: the
 density follows the lightness, so light rock rises and dark red sinks.
-14 336² cells between walls, t = 3.2, 9 539 steps, 2.6 hours.
+14 336² cells between walls, t = 3.2, 9 539 steps, 2.6 hours.
 </figcaption>
 </figure>
 
 <figure class="wide" markdown>
-[![Glowing yellow plumes rising through dark red layers](assets/gallery/thumbs/magma-convection.webp){ width=1440 height=720 loading=lazy }](assets/gallery/magma-convection.webp){ .glightbox data-type="image" data-title="Convection" data-description="20 480 × 10 240 cells, t = 5, 33 147 steps, 8.5 h" }
+[![Glowing yellow plumes rising through dark red layers](assets/gallery/thumbs/convection.webp){ width=1440 height=720 loading=lazy }](assets/gallery/convection.webp){ .glightbox data-type="image" data-title="Convection" data-description="20 480 × 10 240 cells, t = 5, 33 147 steps, 8.5 h" }
 <figcaption markdown>
 **Convection.** A basin heated from below and cooled from above: glowing
 plumes rise without end through layers of basalt and carmine.
@@ -98,29 +98,29 @@ drag every band along. 2 048 × 1 024 cells, t = 1.8, 1 283 steps, 31 s.
 </figure>
 
 <figure markdown>
-[![Thin red and brown stripes overturned by their buoyancy into rising and sinking plumes](assets/gallery/thumbs/stripes.webp){ width=720 height=720 loading=lazy }](assets/gallery/stripes.webp){ .glightbox data-type="image" data-title="Stripes" data-description="2 048² cells, t = 6, 2 256 steps, 2 min 50 s" }
+[![Thin orange and blue stripes overturned by their buoyancy, warm plumes rolling over a calm blue stack](assets/gallery/thumbs/stripes.webp){ width=720 height=720 loading=lazy }](assets/gallery/stripes.webp){ .glightbox data-type="image" data-title="Stripes" data-description="2 048² cells, t = 6, 3 503 steps, 3 min 51 s" }
 <figcaption markdown>
 **Stripes.** Hundreds of thin stripes whose density follows their
 lightness overturn on their own (the [`stripes` recipe](guide/recipes.md),
-after vic2d's images). 2 048² cells, t = 6, 2 256 steps, 2 min 50 s.
+after vic2d's images). 2 048² cells, t = 6, 3 503 steps, 3 min 51 s.
 `vicflow run examples/scenes/stripes.toml --n 2048`
 </figcaption>
 </figure>
 
 <figure markdown>
-[![Blue, cream and rust bands of ink stirred into marbled swirls](assets/gallery/thumbs/marbling.webp){ width=720 height=720 loading=lazy }](assets/gallery/marbling.webp){ .glightbox data-type="image" data-title="Marbling" data-description="2 048² cells, t = 3.3, 943 steps, 31 s" }
+[![Blue, cream and rust bands of ink stirred into marbled swirls](assets/gallery/thumbs/marbling.webp){ width=720 height=720 loading=lazy }](assets/gallery/marbling.webp){ .glightbox data-type="image" data-title="Marbling" data-description="2 048² cells, t = 3.3, 943 steps, 31 s" }
 <figcaption markdown>
 **Marbling.** Bands of ink with a faint grain, stirred by a few slow
-eddies. 2 048² cells, t = 3.3, 943 steps, 31 s.
+eddies. 2 048² cells, t = 3.3, 943 steps, 31 s.
 `vicflow run examples/scenes/marbling.toml --n 2048 --until 3.3`
 </figcaption>
 </figure>
 
 <figure markdown>
-[![Red and grey particle trails wrapped around dark vortex cores](assets/gallery/thumbs/particles.webp){ width=720 height=720 loading=lazy }](assets/gallery/particles.webp){ .glightbox data-type="image" data-title="Particle trails" data-description="2 048² cells, 800 000 particles, t = 1.8, 1 670 steps, 1 min 41 s" }
+[![Red and grey particle trails wrapped around dark vortex cores](assets/gallery/thumbs/particles.webp){ width=720 height=720 loading=lazy }](assets/gallery/particles.webp){ .glightbox data-type="image" data-title="Particle trails" data-description="2 048² cells, 800 000 particles, t = 1.8, 1 670 steps, 1 min 41 s" }
 <figcaption markdown>
 **Particle trails.** 800 000 heavy particles in decaying turbulence draw
-their paths; the eddies fling them out of their cores. 2 048² cells,
+their paths; the eddies fling them out of their cores. 2 048² cells,
 t = 1.8, 1 670 steps, 1 min 41 s.
 `vicflow run examples/scenes/particles.toml --n 2048 --until 1.8 --set particles.count=800000`
 </figcaption>

@@ -399,7 +399,7 @@ again or previewed live from the command line:
 ```toml
 # stripes.toml
 n = 1024
-seed = 19
+seed = 3
 
 [recipe]
 name = "stripes"
