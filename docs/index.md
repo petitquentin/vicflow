@@ -2,6 +2,10 @@
 
 **A GPU-accelerated 2D vortex-in-cell fluid simulator for generative art.**
 
+[![Jardin: grey and moss-green stripes swept past stones by a current, rolled into wakes and eddies](assets/gallery/jardin.webp){ .vf-hero width=2560 height=1280 }](gallery.md)
+
+*Jardin*, 16 384 × 8 192 cells on one GPU. More in the [gallery](gallery.md).
+
 Vicflow simulates incompressible flows at Reynolds numbers in the millions,
 on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex

@@ -17,6 +17,9 @@ change the API or the default results.
 ### Added
 - A DOI on Zenodo, 10.5281/zenodo.25234167, for every final version (pre-releases
   are not archived; README badge, citing page, `CITATION.cff`).
+- A gallery in the documentation: large runs, and the example scenes with the
+  command that renders each (`examples/gallery.py` renders them all). An image
+  at the top of the README and of the documentation's home page.
 
 ## [0.5.1] - 2026-12-15
 

@@ -12,6 +12,10 @@
 
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
+[![Jardin: grey and moss-green stripes swept past stones by a current, rolled into wakes and eddies](https://raw.githubusercontent.com/petitquentin/vicflow/main/docs/assets/gallery/jardin.webp)](https://petitquentin.github.io/vicflow/gallery/)
+
+*Jardin*, 16 384 × 8 192 cells on one GPU. More in the [gallery](https://petitquentin.github.io/vicflow/gallery/).
+
 **Documentation: https://petitquentin.github.io/vicflow/** (user guide, scene files, API reference).
 
 > **Status: beta.** The API that 1.0 will keep stable is in place (see

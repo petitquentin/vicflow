@@ -81,9 +81,15 @@ extra_javascript:
   - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js
 extra_css:
   - https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css
+  - stylesheets/gallery.css
 
 plugins:
   - search
+  # the gallery's links open in a lightbox; other images are left alone
+  - glightbox:
+      manual: true
+      zoomable: true
+      loop: true
   - mkdocstrings:
       handlers:
         python:
@@ -113,6 +119,7 @@ validation:
 
 nav:
   - Home: index.md
+  - Gallery: gallery.md
   - Getting started:
       - Installation: getting-started/installation.md
       - First simulation: getting-started/quickstart.md
