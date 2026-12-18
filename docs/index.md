@@ -5,7 +5,7 @@
 Vicflow simulates incompressible flows at Reynolds numbers in the millions,
 on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
-streets, particle trails. It is a modern successor of Mark J. Stock's
+streets, particle trails. It builds on Mark J. Stock's
 [vic2d](https://github.com/markstock/vic2d): the same numerical scheme,
 validated against it, rewritten in Python with a NumPy reference backend and
 a PyTorch backend whose advection runs as a fused native kernel (Triton on
@@ -60,7 +60,7 @@ vicflow preview stripes.toml         # live, stirred with the mouse
 ## Speed
 
 One time step at 1024² takes 0.32 ms on an NVIDIA RTX 5000 Ada and 2.2 ms on
-an Apple M5 (vic2d: about 140 ms on the same M5); 4096² takes 10 ms and 45 ms.
+an Apple M5; 4096² takes 10 ms and 45 ms.
 See [Running on a GPU](guide/gpu.md).
 
 ## Status

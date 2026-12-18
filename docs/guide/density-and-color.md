@@ -35,8 +35,8 @@ sim = Simulation(
 
 !!! note "vic2d's convention"
     vic2d uses the same formula with gravity `(0, 1)`, so its positive `-t`
-    scalar rises, like a temperature. Pass `gravity=(0, 1)` to replay a vic2d
-    run. vic2d's `-td` defaults to 1e-3 rather than to the viscosity.
+    scalar rises, like a temperature. Pass `gravity=(0, 1)` to use vic2d's
+    convention. vic2d's `-td` defaults to 1e-3 rather than to the viscosity.
 
 ## The limiter
 

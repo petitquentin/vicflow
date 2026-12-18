@@ -1,9 +1,17 @@
-# Coming from vic2d
+# Vicflow and vic2d
 
-Vicflow uses the numerical scheme of
-[vic2d](https://github.com/markstock/vic2d) and is validated against it, but
-its defaults favour stable, artefact-free runs over matching vic2d. To follow
-vic2d's conventions, pass them explicitly:
+Vicflow is built on [vic2d](https://github.com/markstock/vic2d), Mark J.
+Stock's vortex-in-cell simulator: its numerical method, its order of
+operations, many of its options and the images behind several recipes come
+from there. Vicflow rewrites them in Python for GPUs, and vic2d is the
+reference its tests compare against. If you use Vicflow, please also
+[cite vic2d](../citing.md#vic2d).
+
+## Using vic2d's conventions
+
+A few of Vicflow's defaults differ from vic2d's (see
+[Method](method.md#differences-from-vic2d)). To use vic2d's conventions,
+pass them explicitly:
 
 ```python
 sim = Simulation(
@@ -13,25 +21,20 @@ sim = Simulation(
     dt=0.01,
     density=density,
     gravity=(0, 1),  # vic2d's gravity points up (only with a density field)
-    vic2d_mean_flow=True,  # its mean-velocity convention, which depends on the grid origin
+    vic2d_mean_flow=True,  # vic2d's mean velocity along periodic axes
     time_order=1,  # velocity frozen during the backtrace (default 2: extrapolated)
     limiter="none",  # no limiter (default "scalars")
 )
 ```
 
-The result is close to vic2d's run, not identical to it: the two codes do
-not round the same way, and differ on purpose in a few places (see
-[Known differences](#known-differences)). The flows are unstable, so small
-differences grow over time.
+A run then stays close to the same run in vic2d. The two codes round
+differently (see [Differences](#differences)), and small differences grow
+in unstable flows.
 
-`time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
-large time steps and it can blow up next to walls.
+`vic2d_mean_flow` is experimental: it is there to compare with vic2d, and
+may change in a minor version.
 
-`vic2d_mean_flow` is experimental: it exists to compare with vic2d, and may
-change or go away in a minor version. How close these conventions stay to
-vic2d is not a promise either.
-
-## Options
+## Corresponding options
 
 | vic2d | Vicflow |
 |---|---|
@@ -67,16 +70,15 @@ them side by side: they stay 0.999 correlated at t = 2. The reference cases
 agree to the precision of vic2d's 16-bit images on their early frames, not
 bit for bit.
 
-## Known differences
+## Differences
 
-- At walls, Vicflow diffuses density and color with a mirror image beyond
-  the wall, which keeps them within their range and conserves them. vic2d's
-  one-sided stencil can push a wall value out of range (a density drifted
-  1 % beyond its extremes over a few thousand steps).
-- vic2d computes the advection's departure points in float32 in domain
-  units, so near node i a position is only known to about i · 2⁻²⁴ cells.
-  Vicflow works with node indices and small offsets, and its float32 runs
-  stay closer to float64. At sharp density jumps the buoyancy amplifies
-  vic2d's rounding: on Mark Stock's `img19` recipe at 4096², the two differ
-  by 2.4 % of the maximum vorticity after 10 steps, all of it explained by
-  this rounding ([details](https://github.com/petitquentin/vicflow/tree/main/benchmarks/vic2d-comparison)).
+- Next to walls, Vicflow diffuses density and color with a mirror image
+  beyond the wall, and vic2d with a one-sided stencil (which Vicflow keeps
+  for the vorticity). Over long runs, the values next to the walls differ
+  slightly.
+- vic2d stores the advection's departure points in float32, in domain
+  units; Vicflow stores them as node indices plus small offsets. The two
+  round differently, and at sharp density jumps the buoyancy amplifies
+  rounding: on the `img19` recipe at 4096², the runs differ by 2.4 % of the
+  maximum vorticity after 10 steps, all of it from this rounding
+  ([details](https://github.com/petitquentin/vicflow/tree/main/benchmarks/vic2d-comparison)).
