@@ -1,6 +1,6 @@
 [project]
 name = "vicflow"
-version = "0.5.1"
+version = "1.0.0rc1"
 description = "GPU-accelerated 2D vortex-in-cell fluid simulator for generative art"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -20,7 +20,7 @@ keywords = [
     "triton",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
     "Topic :: Scientific/Engineering :: Physics",

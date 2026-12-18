@@ -18,8 +18,8 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 
 **Documentation: https://petitquentin.github.io/vicflow/** (user guide, scene files, API reference).
 
-> **Status: beta.** The API that 1.0 will keep stable is in place (see
-> [Compatibility](https://petitquentin.github.io/vicflow/compatibility/)).
+> **Status: release candidate for 1.0.** The stable API is the one 1.0 will
+> keep (see [Compatibility](https://petitquentin.github.io/vicflow/compatibility/)).
 > The solver runs on periodic domains and between no-slip walls, with
 > density, buoyancy and color, validated against vic2d, with a NumPy
 > reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU) whose
