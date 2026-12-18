@@ -20,7 +20,7 @@ uv version X.Y.Z                      # pyproject.toml and uv.lock
 ```
 
 - `CHANGELOG.md`: move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`
-  with a one-line summary (this section becomes the GitHub release notes); "Changed results" and "Migrating" sections when they
+  with a one-line summary (for a final version, this section becomes the GitHub release notes); "Changed results" and "Migrating" sections when they
   apply; update the compare links at the bottom.
 - `ROADMAP.md`: drop what this version does.
 - For `1.0.0rc1` and later: classifier `Development Status :: 5 - Production/Stable`.

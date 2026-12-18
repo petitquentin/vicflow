@@ -8,8 +8,8 @@ change the API or the default results.
 ## [Unreleased]
 
 ### Added
-- A DOI on Zenodo, 10.5281/zenodo.25234167, for every version (README badge, citing
-  page, `CITATION.cff`).
+- A DOI on Zenodo, 10.5281/zenodo.25234167, for every final version (pre-releases
+  are not archived; README badge, citing page, `CITATION.cff`).
 
 ## [0.5.1] - 2026-12-15
 

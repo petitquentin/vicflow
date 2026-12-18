@@ -46,11 +46,9 @@ jobs:
             echo "::error::no section [$version] in CHANGELOG.md"
             exit 1
           fi
-          pre=""
-          case "$version" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) pre="--pre " ;; esac
           {
             echo
-            echo "Install: \`pip install ${pre}\"vicflow[torch]==$version\"\`."
+            echo "Install: \`pip install \"vicflow[torch]==$version\"\`."
             echo "Documentation: https://petitquentin.github.io/vicflow/."
           } >> release-notes.md
       - uses: actions/upload-artifact@v7

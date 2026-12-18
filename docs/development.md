@@ -37,8 +37,9 @@ it to GitHub Pages.
 
 Work happens on feature branches from `dev`, merged into `dev` once the tests
 pass and a review is done. `main` only receives stable versions, tagged
-`vX.Y.Z`; pushing a tag publishes that version to PyPI, then creates the
-GitHub release, which Zenodo archives with a DOI. The release
+`vX.Y.Z`; pushing a tag publishes that version to PyPI, then, for a final
+version (not a pre-release), creates the GitHub release, which Zenodo archives
+with a DOI. The release
 checklist, GPU tests included, is
 [`RELEASING.md`](https://github.com/petitquentin/vicflow/blob/main/RELEASING.md).
 
