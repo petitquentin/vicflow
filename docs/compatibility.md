@@ -1,9 +1,10 @@
 # Compatibility
 
-Vicflow is in version 0.x: before 1.0, minor versions may still change the
-API or the default results, and the [changelog](changelog.md) says when they
-do. 1.0 will be a promise about compatibility rather than a feature
-milestone: from then on, breaking the stable API takes a new major version.
+Vicflow 1.0.0rc1 is the release candidate for 1.0 (`pip install --pre
+vicflow`): 1.0.0 will be the same unless using it shows a problem, and the
+[changelog](changelog.md) will say so if it does. 1.0 is a promise about
+compatibility rather than a feature milestone: from then on, breaking the
+stable API takes a new major version.
 
 ## What is stable
 

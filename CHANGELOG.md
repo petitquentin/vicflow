@@ -7,7 +7,14 @@ change the API or the default results.
 
 ## [Unreleased]
 
+## [1.0.0rc1] - 2026-12-18
+
+The release candidate for 1.0: the API frozen in 0.5.0 (see "Migrating to
+1.0" there), now marked stable. 1.0.0 will be the same unless using it
+shows a problem.
+
 ### Changed
+- Development status: production/stable (was beta).
 - `recipes.stripes` uses the `dusk` palette by default (was `ember`), and the
   example scene `examples/scenes/stripes.toml` uses `dusk` and seed 3. The
   density follows the colors' lightness, so the default flow changes too, not
@@ -325,7 +332,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v1.0.0rc1...HEAD
+[1.0.0rc1]: https://github.com/petitquentin/vicflow/compare/v0.5.1...v1.0.0rc1
 [0.5.1]: https://github.com/petitquentin/vicflow/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/petitquentin/vicflow/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/petitquentin/vicflow/compare/v0.3.0...v0.4.0
