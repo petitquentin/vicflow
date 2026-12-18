@@ -34,12 +34,8 @@ they have been used for real pieces.
 The experimental modules are not bound by this; changes to their results
 are noted in the CHANGELOG.
 
-**Remaining steps**:
-
-- validate the Metal kernel on fields of more than 2³¹ elements (done for
-  the Triton kernel on CUDA);
-- a release candidate, `1.0.0rc1` (`pip install --pre vicflow`), used for
-  real work for a while, then 1.0.0.
+**Remaining step**: a release candidate, `1.0.0rc1` (`pip install --pre
+vicflow`), used for real work for a while, then 1.0.0.
 
 Supported versions follow CPython's: every Python version still maintained
 upstream (3.11 to 3.14 today), NumPy ≥ 2.0, PyTorch ≥ 2.14.
