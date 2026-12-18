@@ -2,6 +2,10 @@
 
 **A GPU-accelerated 2D vortex-in-cell fluid simulator for generative art.**
 
+[![Jardin: grey and moss-green stripes swept past stones by a current, rolled into wakes and eddies](assets/gallery/jardin.webp){ .vf-hero width=2560 height=1280 }](gallery.md)
+
+*Jardin*, 16 384 × 8 192 cells on one GPU. More in the [gallery](gallery.md).
+
 Vicflow simulates incompressible flows at Reynolds numbers in the millions,
 on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
@@ -19,7 +23,7 @@ pip install "vicflow[torch]"
 from vicflow import Simulation, recipes
 from vicflow.image import write_image
 
-scene = recipes.stripes(1024, palette="dusk", seed=19)
+scene = recipes.stripes(1024, seed=3)
 sim = Simulation(**scene, backend="torch")
 for frame in sim.frames(0.05, until=recipes.DURATIONS["stripes"]):
     write_image(f"frame{frame:03d}.png", sim.color, bits=16)

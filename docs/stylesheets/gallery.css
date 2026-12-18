@@ -1,0 +1,58 @@
+/* The gallery page: wide images take a whole row, square ones a third of it. */
+.vf-gallery {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1.2rem 0.8rem;
+  margin: 1.2rem 0 2rem;
+}
+.vf-gallery figure {
+  grid-column: span 2;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vf-gallery figure.wide {
+  grid-column: span 6;
+}
+.vf-gallery figure > p {
+  margin: 0;
+}
+.vf-gallery a.glightbox {
+  display: block;
+  line-height: 0;
+}
+.vf-gallery img {
+  width: 100%;
+  height: auto;
+  border-radius: 0.2rem;
+  box-shadow: var(--md-shadow-z1);
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+.vf-gallery img:hover {
+  box-shadow: var(--md-shadow-z3);
+  transform: translateY(-1px);
+}
+.vf-gallery figcaption {
+  max-width: none;
+  margin: 0.5rem 0 0;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  text-align: left;
+  font-style: normal;
+  color: var(--md-default-fg-color--light);
+}
+.vf-gallery figcaption strong {
+  color: var(--md-default-fg-color);
+}
+@media screen and (max-width: 44.9375em) {
+  .vf-gallery figure {
+    grid-column: span 6;
+  }
+}
+
+/* the image at the top of the home page */
+img.vf-hero {
+  width: 100%;
+  border-radius: 0.2rem;
+  box-shadow: var(--md-shadow-z1);
+}
