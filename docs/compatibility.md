@@ -16,8 +16,9 @@ takes is not.
 
 **Still experimental in 1.0**: `vicflow.palettes`, `vicflow.scenes`,
 `vicflow.recipes`, `vicflow.sources`, `vicflow.particles`, the
-[scene file format](scene-files.md), the `vicflow` command and the run
-directory layout. They may change in minor versions. Scene files keep being
+[scene file format](scene-files.md), the `vicflow` command, the run
+directory layout and `Simulation(vic2d_mean_flow=...)`, which exists to
+compare with [vic2d](guide/vic2d.md). They may change in minor versions. Scene files keep being
 readable by later versions. The scene file format and the command are the
 first candidates for 1.1, once they have been used for real pieces.
 

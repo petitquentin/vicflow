@@ -1,8 +1,9 @@
-# Replaying a vic2d run
+# Coming from vic2d
 
-Vicflow's defaults favour stable, artefact-free runs over matching
-[vic2d](https://github.com/markstock/vic2d) bit for bit. To reproduce a vic2d
-run, pass its conventions explicitly:
+Vicflow uses the numerical scheme of
+[vic2d](https://github.com/markstock/vic2d) and is validated against it, but
+its defaults favour stable, artefact-free runs over matching vic2d. To follow
+vic2d's conventions, pass them explicitly:
 
 ```python
 sim = Simulation(
@@ -18,8 +19,17 @@ sim = Simulation(
 )
 ```
 
+The result is close to vic2d's run, not identical to it: the two codes do
+not round the same way, and differ on purpose in a few places (see
+[Known differences](#known-differences)). The flows are unstable, so small
+differences grow over time.
+
 `time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
 large time steps and it can blow up next to walls.
+
+`vic2d_mean_flow` is experimental: it exists to compare with vic2d, and may
+change or go away in a minor version. How close these conventions stay to
+vic2d is not a promise either.
 
 ## Options
 
@@ -53,7 +63,9 @@ The test suite compares Vicflow with vic2d runs stored in
 of vic2d with a macOS build and a few bug fixes. 
 [`validation/turbulence_vs_legacy.py`](https://github.com/petitquentin/vicflow/blob/main/validation/turbulence_vs_legacy.py)
 runs a larger case (decaying turbulence, 1024²) with both codes and draws
-them side by side: they stay 0.999 correlated at t = 2.
+them side by side: they stay 0.999 correlated at t = 2. The reference cases
+agree to the precision of vic2d's 16-bit images on their early frames, not
+bit for bit.
 
 ## Known differences
 

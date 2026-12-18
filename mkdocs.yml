@@ -126,7 +126,7 @@ nav:
       - Saving, resuming, blow-ups: guide/saving.md
       - Scenes, palettes and recipes: guide/recipes.md
       - Running on a GPU: guide/gpu.md
-      - Replaying a vic2d run: guide/vic2d.md
+      - Coming from vic2d: guide/vic2d.md
   - Scene files and the CLI: scene-files.md
   - API reference:
       - reference/index.md

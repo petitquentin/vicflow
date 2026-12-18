@@ -443,10 +443,10 @@ sim.run(100)
 w = sim.to_numpy(sim.vorticity)
 ```
 
-## Replaying a vic2d run
+## Coming from vic2d
 
-Vicflow's defaults favour stable, artefact-free runs over matching vic2d
-bit for bit. To reproduce a vic2d run, pass its conventions explicitly:
+Vicflow's defaults favour stable, artefact-free runs over matching vic2d.
+To follow vic2d's conventions, pass them explicitly:
 
 ```python
 sim = Simulation(
@@ -465,6 +465,11 @@ sim = Simulation(
 vic2d's `-cn` is a fixed `dt = cn / n` on an `n`-cell grid. Its `-constcn` uses
 the same units as `courant` (cells per step) but another rule to pick the
 step, so adaptive steps are not reproduced exactly.
+
+The result is close to vic2d's run (validated against it), not identical:
+the two codes round differently and differ on purpose in a few places, and
+small differences grow in unstable flows. `vic2d_mean_flow` is experimental
+and may change or go away in a minor version.
 
 `time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
 large time steps and it can blow up next to walls.
