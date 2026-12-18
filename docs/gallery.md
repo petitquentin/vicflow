@@ -11,11 +11,8 @@ an image to see it at full size.
 
 ## Large canvases
 
-These pieces are [scene files](scene-files.md), just like the examples
-below, simply run much bigger: 14 336 to 20 480 cells on a side,
-each on a single Apple M5 Max (128 GB). A few also call small Python
-functions of their own to paint their starting patterns, which any scene
-file can do. Click one to explore it in more detail, up to 2 560 pixels wide.
+Bigger pieces, made with the same tools as the examples below and left to
+grow into very large images. Click one to step inside and explore its details.
 
 <div class="vf-gallery" markdown>
 
