@@ -1,9 +1,10 @@
 # Compatibility
 
-Vicflow is in version 0.x: before 1.0, minor versions may still change the
-API or the default results, and the [changelog](changelog.md) says when they
-do. 1.0 will be a promise about compatibility rather than a feature
-milestone: from then on, breaking the stable API takes a new major version.
+Vicflow 1.0.0rc1 is the release candidate for 1.0 (`pip install --pre
+vicflow`): 1.0.0 will be the same unless using it shows a problem, and the
+[changelog](changelog.md) will say so if it does. 1.0 is a promise about
+compatibility rather than a feature milestone: from then on, breaking the
+stable API takes a new major version.
 
 ## What is stable
 
@@ -16,8 +17,9 @@ takes is not.
 
 **Still experimental in 1.0**: `vicflow.palettes`, `vicflow.scenes`,
 `vicflow.recipes`, `vicflow.sources`, `vicflow.particles`, the
-[scene file format](scene-files.md), the `vicflow` command and the run
-directory layout. They may change in minor versions. Scene files keep being
+[scene file format](scene-files.md), the `vicflow` command, the run
+directory layout and `Simulation(vic2d_mean_flow=...)`, which is there to
+compare with [vic2d](guide/vic2d.md). They may change in minor versions. Scene files keep being
 readable by later versions. The scene file format and the command are the
 first candidates for 1.1, once they have been used for real pieces.
 

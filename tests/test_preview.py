@@ -210,7 +210,7 @@ def test_brush_colors():
     s = Scene.from_dict({"n": 16, "recipe": {"name": "stripes"}})
     colors = brush_colors(s)
     assert colors[0] == [1.0, 1.0, 1.0]
-    assert len(colors) == 1 + len(palettes.get("ember").colors)  # the recipe's default
+    assert len(colors) == 1 + len(palettes.get("dusk").colors)  # the recipe's default
     s = Scene.from_dict(
         {"n": 16, "recipe": {"name": "stripes"}, "preview": {"brush_colors": ["#f00", "#00f"]}}
     )

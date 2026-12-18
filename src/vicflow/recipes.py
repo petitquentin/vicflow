@@ -6,7 +6,7 @@ overridden::
 
     from vicflow import Simulation, recipes
 
-    scene = recipes.stripes(1024, seed=19)
+    scene = recipes.stripes(1024, seed=3)
     sim = Simulation(**scene, backend="torch")
     sim = Simulation(**{**scene, "viscosity": 1e-7}, backend="torch")
     sim.run_until(recipes.DURATIONS["stripes"])
@@ -62,7 +62,7 @@ def _seeds(seed, count: int) -> list[np.random.SeedSequence]:
 def stripes(
     n: int = 1024,
     *,
-    palette: PaletteLike = "ember",
+    palette: PaletteLike = "dusk",
     width: tuple[float, float] = (0.001, 0.012),
     jitter: float = 0.15,
     contrast: float = 4.0,

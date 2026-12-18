@@ -53,23 +53,23 @@ Each axis is periodic, bounded by no-slip walls, or open
 
 ## Differences from vic2d
 
-Vicflow's defaults favour stable, artefact-free runs over matching vic2d bit
-for bit; each difference is an option, and [Replaying a vic2d
-run](vic2d.md) lists them.
+A few defaults differ from vic2d's, chosen for long runs at large time
+steps; vic2d's choices remain available as options (see
+[Vicflow and vic2d](vic2d.md)).
 
 - **Second order in time** (`time_order=2`). The velocity is extrapolated
   in time from the last two steps during the backtrace, instead of frozen
-  over the step. The kinetic energy then follows the physical viscous decay
-  at any time step, where vic2d's first-order scheme drifts upwards at large
-  steps and can blow up next to walls. It costs about 25 % more per step.
+  over the step (`time_order=1`, vic2d's choice). The kinetic energy then
+  follows the physical viscous decay even at large time steps, where the
+  frozen velocity lets it drift upwards. It costs about 25 % more per step.
 - **A limiter on the scalars** (`limiter="scalars"`). At a sharp interface,
   M4′ overshoots and leaves grid-scale ripples. Each interpolated value of
   the density and the color is clipped to the range of the four nodes of
   its cell (Bermejo and Staniforth, 1992); the vorticity is left alone.
 - **Gravity points down** (`gravity=(0, -1)`): positive density is heavy.
 - **Mean flow.** The freestream is added to the velocity the vorticity
-  induces; vic2d's mean-velocity convention depends on where the grid's
-  origin is.
+  induces; vic2d sets the mean velocity over its own nodes, which ties it
+  to where the grid's origin is (`vic2d_mean_flow=True`).
 
 ## Units
 

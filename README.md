@@ -7,14 +7,19 @@
 [![CI](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/petitquentin/vicflow/actions/workflows/ci.yml?query=branch%3Amain)
 [![Docs](https://img.shields.io/badge/docs-petitquentin.github.io%2Fvicflow-blue)](https://petitquentin.github.io/vicflow/)
 [![License](https://img.shields.io/pypi/l/vicflow)](https://github.com/petitquentin/vicflow/blob/main/LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25234167.svg)](https://doi.org/10.5281/zenodo.25234167)
 [![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
 
 GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
 
+[![Jardin: grey and moss-green stripes swept past stones by a current, rolled into wakes and eddies](https://raw.githubusercontent.com/petitquentin/vicflow/main/docs/assets/gallery/jardin.webp)](https://petitquentin.github.io/vicflow/gallery/)
+
+*Jardin*, 16 384 × 8 192 cells on one GPU. More in the [gallery](https://petitquentin.github.io/vicflow/gallery/).
+
 **Documentation: https://petitquentin.github.io/vicflow/** (user guide, scene files, API reference).
 
-> **Status: beta.** The API that 1.0 will keep stable is in place (see
-> [Compatibility](https://petitquentin.github.io/vicflow/compatibility/)).
+> **Status: release candidate for 1.0.** The stable API is the one 1.0 will
+> keep (see [Compatibility](https://petitquentin.github.io/vicflow/compatibility/)).
 > The solver runs on periodic domains and between no-slip walls, with
 > density, buoyancy and color, validated against vic2d, with a NumPy
 > reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU) whose
@@ -394,7 +399,7 @@ again or previewed live from the command line:
 ```toml
 # stripes.toml
 n = 1024
-seed = 19
+seed = 3
 
 [recipe]
 name = "stripes"
@@ -442,10 +447,10 @@ sim.run(100)
 w = sim.to_numpy(sim.vorticity)
 ```
 
-## Replaying a vic2d run
+## Using vic2d's conventions
 
-Vicflow's defaults favour stable, artefact-free runs over matching vic2d
-bit for bit. To reproduce a vic2d run, pass its conventions explicitly:
+Vicflow is built on vic2d's method, and a few of its defaults differ from
+vic2d's. To use vic2d's conventions, pass them explicitly:
 
 ```python
 sim = Simulation(
@@ -455,7 +460,7 @@ sim = Simulation(
     dt=0.01,
     density=density,
     gravity=(0, 1),  # vic2d's gravity points up (only with a density field)
-    vic2d_mean_flow=True,  # its mean-velocity convention, which depends on the grid origin
+    vic2d_mean_flow=True,  # vic2d's mean velocity along periodic axes
     time_order=1,  # velocity frozen during the backtrace (default 2: extrapolated)
     limiter="none",  # no limiter (default "scalars")
 )
@@ -464,6 +469,10 @@ sim = Simulation(
 vic2d's `-cn` is a fixed `dt = cn / n` on an `n`-cell grid. Its `-constcn` uses
 the same units as `courant` (cells per step) but another rule to pick the
 step, so adaptive steps are not reproduced exactly.
+
+A run then stays close to the same run in vic2d: the two codes round
+differently, and small differences grow in unstable flows.
+`vic2d_mean_flow` is experimental and may change in a minor version.
 
 `time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
 large time steps and it can blow up next to walls.
@@ -516,10 +525,15 @@ repository" gives the same from `CITATION.cff`, in APA and BibTeX):
 @misc{vicflow2026,
   author       = {Quentin Petit},
   title        = {Vicflow: a {GPU}-accelerated {2D} vortex-in-cell fluid simulator for generative art},
+  publisher    = {Zenodo},
+  doi          = {10.5281/zenodo.25234167},
   howpublished = {\url{https://github.com/petitquentin/vicflow}},
   year         = {2026}
 }
 ```
+
+The DOI [10.5281/zenodo.25234167](https://doi.org/10.5281/zenodo.25234167)
+stands for every version and resolves to the latest one.
 
 ## Credits
 

@@ -15,7 +15,7 @@ scene.toml`` shows it live. From Python::
 A minimal scene::
 
     n = 1024
-    seed = 19
+    seed = 3
 
     [recipe]
     name = "stripes"

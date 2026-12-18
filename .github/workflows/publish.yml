@@ -1,7 +1,9 @@
 name: Publish
 
-# A v* tag publishes that version to PyPI. A manual run publishes to TestPyPI as
-# <version>.dev<run number>, so dry runs can be repeated without bumping the version.
+# A v* tag publishes that version to PyPI, then, once PyPI serves it, creates the
+# GitHub release (notes from CHANGELOG.md; Zenodo archives it with a DOI), except for
+# pre-releases. A manual run publishes to TestPyPI as <version>.dev<run number>, so dry
+# runs can be repeated without bumping the version; it creates no GitHub release.
 # Both use Trusted Publishing: no token is stored in the repository.
 
 on:
@@ -32,6 +34,29 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
             exit 1
           fi
+      - name: Write the release notes from CHANGELOG.md
+        if: github.event_name == 'push'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v head="## [$version]" '
+            index($0, "## [") == 1 { if (found) exit; found = (index($0, head) == 1); next }
+            found && !/^\[[^]]*\]: /
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::no section [$version] in CHANGELOG.md"
+            exit 1
+          fi
+          {
+            echo
+            echo "Install: \`pip install \"vicflow[torch]==$version\"\`."
+            echo "Documentation: https://petitquentin.github.io/vicflow/."
+          } >> release-notes.md
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
       - name: Use a dev version for TestPyPI
         if: github.event_name == 'workflow_dispatch'
         run: uv version "$(uv version --short).dev${GITHUB_RUN_NUMBER}" --frozen
@@ -76,3 +101,41 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Only after a successful upload to PyPI (never after TestPyPI), and not for
+  # pre-releases (a, b, rc): Zenodo would archive them with a DOI.
+  github-release:
+    needs: pypi
+    if: >-
+      success() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      && !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b')
+      && !contains(github.ref_name, 'rc')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+      - name: Wait until PyPI serves the version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 30); do
+            if curl -fsS -o /dev/null "https://pypi.org/pypi/vicflow/$version/json"; then
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::PyPI does not serve vicflow $version after 10 minutes"
+          exit 1
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "Vicflow ${GITHUB_REF_NAME#v}" \
+            --notes-file release-notes.md

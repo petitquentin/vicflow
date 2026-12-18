@@ -15,10 +15,11 @@ the files of earlier ones) and the source protocol
 
 **Still experimental in 1.0**: `vicflow.palettes`, `vicflow.scenes`,
 `vicflow.recipes`, `vicflow.sources`, `vicflow.particles`, the scene file
-format, the `vicflow` command and the run directory layout. They may change
-in minor versions. Scene files keep being readable by later versions. The
-scene file format and the command are the first candidates for 1.1, once
-they have been used for real pieces.
+format, the `vicflow` command, the run directory layout and
+`Simulation(vic2d_mean_flow=...)`, which is there to compare with vic2d. They
+may change in minor versions. Scene files keep being readable by later
+versions. The scene file format and the command are the first candidates
+for 1.1, once they have been used for real pieces.
 
 **Results.** Within 1.x:
 
@@ -34,12 +35,9 @@ they have been used for real pieces.
 The experimental modules are not bound by this; changes to their results
 are noted in the CHANGELOG.
 
-**Remaining steps**:
-
-- validate the Metal kernel on fields of more than 2³¹ elements (done for
-  the Triton kernel on CUDA);
-- a release candidate, `1.0.0rc1` (`pip install --pre vicflow`), used for
-  real work for a while, then 1.0.0.
+**Remaining step**: the release candidate `1.0.0rc1` (`pip install --pre
+vicflow`) is used for real work for a while; 1.0.0 follows, the same unless
+that shows a problem.
 
 Supported versions follow CPython's: every Python version still maintained
 upstream (3.11 to 3.14 today), NumPy ≥ 2.0, PyTorch ≥ 2.14.
