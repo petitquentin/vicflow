@@ -37,7 +37,9 @@ it to GitHub Pages.
 
 Work happens on feature branches from `dev`, merged into `dev` once the tests
 pass and a review is done. `main` only receives stable versions, tagged
-`vX.Y.Z`; pushing a tag publishes that version to PyPI.
+`vX.Y.Z`; pushing a tag publishes that version to PyPI. The release
+checklist, GPU tests included, is
+[`RELEASING.md`](https://github.com/petitquentin/vicflow/blob/main/RELEASING.md).
 
 ## Design rules
 
