@@ -118,8 +118,11 @@ checks as in step 2.
    creates the GitHub release itself: the tag's CHANGELOG section as notes,
    the wheel and sdist attached, marked as a pre-release for `rc`/`a`/`b`
    versions. Zenodo archives GitHub *releases*, not tags: that release is
-   what gives the version its DOI. If the job fails after PyPI succeeded,
-   rerun it from the Actions page rather than creating the release by hand.
+   what gives the version its DOI. The notes are extracted before anything
+   is published: a missing CHANGELOG section fails the build, not the
+   release. If the release job fails after PyPI succeeded, rerun it from the
+   Actions page (delete first any draft release it left behind: `gh release
+   create` uploads the files to a draft, then publishes it).
 
 ## 5. Check the published version
 
