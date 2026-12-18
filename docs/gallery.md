@@ -9,13 +9,13 @@ Images made with Vicflow, straight from the simulation's color field (or
 its particle trails), with no retouching unless the caption says so. Click
 an image to see it at full size.
 
-## Large runs
+## Large canvases
 
-Runs of 14 336 to 20 480 cells on a side, each on a single Apple M5 Max GPU
-(128 GB of unified memory), written as [scene files](scene-files.md). Some
-of them draw their starting patterns with Python functions of their own,
-which a scene file can call. The images are shown here reduced to at most
-2 560 pixels.
+These pieces are [scene files](scene-files.md), just like the examples
+below, simply run much bigger: 14 336 to 20 480 cells on a side,
+each on a single Apple M5 Max (128 GB). A few also call small Python
+functions of their own to paint their starting patterns, which any scene
+file can do. Click one to explore it in more detail, up to 2 560 pixels wide.
 
 <div class="vf-gallery" markdown>
 
