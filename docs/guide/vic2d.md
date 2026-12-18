@@ -2,8 +2,8 @@
 
 Vicflow is built on [vic2d](https://github.com/markstock/vic2d), Mark J.
 Stock's vortex-in-cell simulator: its numerical method, its order of
-operations, many of its options and the images behind several recipes come
-from there. Vicflow rewrites them in Python for GPUs, and vic2d is the
+operations, many of its options and the `stripes` recipe (after his run19
+and run27 images) come from there. Vicflow rewrites them in Python for GPUs, and vic2d is the
 reference its tests compare against. If you use Vicflow, please also
 [cite vic2d](../citing.md#vic2d).
 
