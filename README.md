@@ -443,10 +443,10 @@ sim.run(100)
 w = sim.to_numpy(sim.vorticity)
 ```
 
-## Coming from vic2d
+## Using vic2d's conventions
 
-Vicflow's defaults favour stable, artefact-free runs over matching vic2d.
-To follow vic2d's conventions, pass them explicitly:
+Vicflow is built on vic2d's method, and a few of its defaults differ from
+vic2d's. To use vic2d's conventions, pass them explicitly:
 
 ```python
 sim = Simulation(
@@ -456,7 +456,7 @@ sim = Simulation(
     dt=0.01,
     density=density,
     gravity=(0, 1),  # vic2d's gravity points up (only with a density field)
-    vic2d_mean_flow=True,  # its mean-velocity convention, which depends on the grid origin
+    vic2d_mean_flow=True,  # vic2d's mean velocity along periodic axes
     time_order=1,  # velocity frozen during the backtrace (default 2: extrapolated)
     limiter="none",  # no limiter (default "scalars")
 )
@@ -466,10 +466,9 @@ vic2d's `-cn` is a fixed `dt = cn / n` on an `n`-cell grid. Its `-constcn` uses
 the same units as `courant` (cells per step) but another rule to pick the
 step, so adaptive steps are not reproduced exactly.
 
-The result is close to vic2d's run (validated against it), not identical:
-the two codes round differently and differ on purpose in a few places, and
-small differences grow in unstable flows. `vic2d_mean_flow` is experimental
-and may change or go away in a minor version.
+A run then stays close to the same run in vic2d: the two codes round
+differently, and small differences grow in unstable flows.
+`vic2d_mean_flow` is experimental and may change in a minor version.
 
 `time_order=1` is about 20 % faster, but its kinetic energy drifts upwards at
 large time steps and it can blow up next to walls.
