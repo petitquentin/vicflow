@@ -53,9 +53,8 @@ Each axis is periodic, bounded by no-slip walls, or open
 
 ## Differences from vic2d
 
-Vicflow's defaults favour stable, artefact-free runs over matching vic2d bit
-for bit; each difference is an option, and [Replaying a vic2d
-run](vic2d.md) lists them.
+Vicflow's defaults favour stable, artefact-free runs over matching vic2d;
+most differences are options, and [Coming from vic2d](vic2d.md) lists them.
 
 - **Second order in time** (`time_order=2`). The velocity is extrapolated
   in time from the last two steps during the backtrace, instead of frozen

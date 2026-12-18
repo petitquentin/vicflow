@@ -398,7 +398,8 @@ class Simulation:
     their slip velocity. That differs by O(h) (0.4 % of the freestream in a
     256-cell channel) and depends on where the grid's origin is, so a shifted
     initial condition no longer gives a shifted flow. ``vic2d_mean_flow=True``
-    reproduces it, to compare with vic2d.
+    reproduces it, to compare with vic2d (experimental: may change or go away
+    in a minor version).
 
     Open axes (``Grid(..., x_boundary="open")``) are a window on an
     unbounded plane: the velocity is that of the vorticity inside the window
@@ -493,8 +494,9 @@ class Simulation:
     exactly on ``t``. An adaptive step reads the maximum speed back from the
     device at every step.
 
-    To replay a vic2d run, pass ``gravity=(0, 1)``, ``vic2d_mean_flow=True``,
-    ``time_order=1`` and ``limiter="none"``.
+    To follow vic2d's conventions, pass ``gravity=(0, 1)``,
+    ``vic2d_mean_flow=True``, ``time_order=1`` and ``limiter="none"``: the
+    run stays close to vic2d's, not identical to it.
 
     ``particles`` (optional, also ``sim.particles``) is a
     :class:`vicflow.particles.Particles` set the flow carries: tracers, or

@@ -7,6 +7,13 @@ change the API or the default results.
 
 ## [Unreleased]
 
+### Changed
+- `Simulation(vic2d_mean_flow=...)` is experimental: it may change or go
+  away in a minor version, also after 1.0. The documentation no longer
+  suggests that vic2d's conventions replay a vic2d run bit for bit: the
+  results are close, not identical. "Replaying a vic2d run" is now "Coming
+  from vic2d".
+
 ### Added
 - A DOI on Zenodo, 10.5281/zenodo.25234167, for every final version (pre-releases
   are not archived; README badge, citing page, `CITATION.cff`).
