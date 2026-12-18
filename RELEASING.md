@@ -20,7 +20,7 @@ uv version X.Y.Z                      # pyproject.toml and uv.lock
 ```
 
 - `CHANGELOG.md`: move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`
-  with a one-line summary (this section becomes the GitHub release notes); "Changed results" and "Migrating" sections when they
+  with a one-line summary (for a final version, this section becomes the GitHub release notes); "Changed results" and "Migrating" sections when they
   apply; update the compare links at the bottom.
 - `ROADMAP.md`: drop what this version does.
 - For `1.0.0rc1` and later: classifier `Development Status :: 5 - Production/Stable`.
@@ -116,9 +116,10 @@ checks as in step 2.
    after that is fixed by a new patch version.
 4. Approve the `pypi` deployment. Once PyPI serves the version, the workflow
    creates the GitHub release itself: the tag's CHANGELOG section as notes,
-   the wheel and sdist attached, marked as a pre-release for `rc`/`a`/`b`
-   versions. Zenodo archives GitHub *releases*, not tags: that release is
-   what gives the version its DOI. The notes are extracted before anything
+   the wheel and sdist attached. Zenodo archives GitHub *releases*, not
+   tags: that release is what gives the version its DOI. Pre-releases
+   (`rc`, `a`, `b`) get no GitHub release, so that Zenodo does not archive
+   them; TestPyPI runs never create one either. Do not create one by hand. The notes are extracted before anything
    is published: a missing CHANGELOG section fails the build, not the
    release. If the release job fails after PyPI succeeded, rerun it from the
    Actions page (delete first any draft release it left behind: `gh release
@@ -130,8 +131,8 @@ checks as in step 2.
   `pip install "vicflow[torch,preview]==X.Y.Z"` (`--pre` for a release
   candidate), then the tests of `git archive vX.Y.Z` as in step 3. PyPI's
   index and uv's cache can lag a few minutes (`uv pip install --refresh`).
-- The GitHub release exists, with the right notes and pre-release flag.
+- The GitHub release exists, with the right notes (none for a pre-release).
 - The documentation site (published from `main` by the Docs workflow) shows
   the new version.
 - Zenodo lists the new version under the concept DOI, with the right title,
-  authors and licence.
+  authors and licence (not for a pre-release).

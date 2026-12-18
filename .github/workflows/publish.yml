@@ -1,9 +1,10 @@
 name: Publish
 
 # A v* tag publishes that version to PyPI, then, once PyPI serves it, creates the
-# GitHub release (notes from CHANGELOG.md; Zenodo archives it with a DOI). A manual run
-# publishes to TestPyPI as <version>.dev<run number>, so dry runs can be repeated without
-# bumping the version. Both use Trusted Publishing: no token is stored in the repository.
+# GitHub release (notes from CHANGELOG.md; Zenodo archives it with a DOI), except for
+# pre-releases. A manual run publishes to TestPyPI as <version>.dev<run number>, so dry
+# runs can be repeated without bumping the version; it creates no GitHub release.
+# Both use Trusted Publishing: no token is stored in the repository.
 
 on:
   push:
@@ -45,11 +46,9 @@ jobs:
             echo "::error::no section [$version] in CHANGELOG.md"
             exit 1
           fi
-          pre=""
-          case "$version" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) pre="--pre " ;; esac
           {
             echo
-            echo "Install: \`pip install ${pre}\"vicflow[torch]==$version\"\`."
+            echo "Install: \`pip install \"vicflow[torch]==$version\"\`."
             echo "Documentation: https://petitquentin.github.io/vicflow/."
           } >> release-notes.md
       - uses: actions/upload-artifact@v7
@@ -103,8 +102,14 @@ jobs:
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
 
+  # Only after a successful upload to PyPI (never after TestPyPI), and not for
+  # pre-releases (a, b, rc): Zenodo would archive them with a DOI.
   github-release:
     needs: pypi
+    if: >-
+      success() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      && !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b')
+      && !contains(github.ref_name, 'rc')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,9 +136,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          prerelease=()
-          case "$version" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) prerelease=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
-            --repo "$GITHUB_REPOSITORY" --title "Vicflow $version" \
-            --notes-file release-notes.md "${prerelease[@]}"
+            --repo "$GITHUB_REPOSITORY" --title "Vicflow ${GITHUB_REF_NAME#v}" \
+            --notes-file release-notes.md
