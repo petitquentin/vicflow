@@ -2,10 +2,23 @@
 
 All notable changes to vicflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/). Before 1.0, minor versions may
-change the API or the default results.
+[Semantic Versioning](https://semver.org/): since 1.0, breaking the stable
+API or changing the default results takes a new major version (see
+[Compatibility](https://petitquentin.github.io/vicflow/compatibility/));
+before 1.0, minor versions could.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-19
+
+The first stable version: the API of 1.0.0rc1, unchanged. From now on,
+breaking the stable API (`Grid`, `Simulation`, `SimulationDiverged`,
+`vicflow.image`, the file format of `Simulation.save` and the source
+protocol) or changing the default results takes a new major version; see
+[Compatibility](https://petitquentin.github.io/vicflow/compatibility/).
+Scenes, palettes, recipes, sources, particles, scene files and the `vicflow`
+command stay experimental. The changes since 0.5.1 are those below and those
+of [1.0.0rc1](https://github.com/petitquentin/vicflow/blob/v1.0.0/CHANGELOG.md#100rc1---2026-12-18).
 
 ### Changed
 - `vicflow resume` on a run with nothing left to run (for instance one
@@ -340,7 +353,8 @@ First release.
   vortex, Rayleigh-Taylor with and without color, channels between walls).
   The README shows how to replay a vic2d run with its conventions.
 
-[Unreleased]: https://github.com/petitquentin/vicflow/compare/v1.0.0rc1...HEAD
+[Unreleased]: https://github.com/petitquentin/vicflow/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/petitquentin/vicflow/compare/v1.0.0rc1...v1.0.0
 [1.0.0rc1]: https://github.com/petitquentin/vicflow/compare/v0.5.1...v1.0.0rc1
 [0.5.1]: https://github.com/petitquentin/vicflow/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/petitquentin/vicflow/compare/v0.4.0...v0.5.0
