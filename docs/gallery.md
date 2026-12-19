@@ -102,7 +102,7 @@ drag every band along. 2 048 × 1 024 cells, t = 1.8, 1 283 steps, 31 s.
 <figcaption markdown>
 **Stripes.** Hundreds of thin stripes whose density follows their
 lightness overturn on their own (the [`stripes` recipe](guide/recipes.md),
-after vic2d's images). 2 048² cells, t = 6, 3 503 steps, 3 min 51 s.
+after Mark J. Stock's vic2d images). 2 048² cells, t = 6, 3 503 steps, 3 min 51 s.
 `vicflow run examples/scenes/stripes.toml --n 2048`
 </figcaption>
 </figure>
