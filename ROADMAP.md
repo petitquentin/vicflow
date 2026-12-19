@@ -3,10 +3,10 @@
 Where Vicflow is heading. The [CHANGELOG](CHANGELOG.md) lists what each
 release actually did.
 
-## Toward 1.0
+## What 1.0 promises
 
-1.0 is a promise about compatibility rather than a feature milestone: from
-then on, breaking the stable API takes a new major version.
+1.0 is a promise about compatibility rather than a feature milestone:
+breaking the stable API takes a new major version.
 
 **Stable in 1.0**: `Grid`, `Simulation`, `SimulationDiverged`,
 `vicflow.image`, the file format of `Simulation.save` (later versions read
@@ -34,10 +34,6 @@ for 1.1, once they have been used for real pieces.
 
 The experimental modules are not bound by this; changes to their results
 are noted in the CHANGELOG.
-
-**Remaining step**: the release candidate `1.0.0rc1` (`pip install --pre
-vicflow`) is used for real work for a while; 1.0.0 follows, the same unless
-that shows a problem.
 
 Supported versions follow CPython's: every Python version still maintained
 upstream (3.11 to 3.14 today), NumPy ≥ 2.0, PyTorch ≥ 2.14.
