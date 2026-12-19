@@ -10,7 +10,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25234167.svg)](https://doi.org/10.5281/zenodo.25234167)
 [![GitHub stars](https://img.shields.io/github/stars/petitquentin/vicflow)](https://github.com/petitquentin/vicflow/stargazers)
 
-GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Based on Mark J. Stock's [vic2d](https://github.com/markstock/vic2d).
+GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reynolds flows on NVIDIA GPUs and Apple Silicon. Inspired by Mark J. Stock's [vic2d](https://github.com/markstock/vic2d), whose numerical method it uses.
 
 [![Jardin: grey and moss-green stripes swept past stones by a current, rolled into wakes and eddies](https://raw.githubusercontent.com/petitquentin/vicflow/main/docs/assets/gallery/jardin.webp)](https://petitquentin.github.io/vicflow/gallery/)
 
@@ -21,7 +21,7 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > **Status: stable (1.0).** The stable API is kept within 1.x (see
 > [Compatibility](https://petitquentin.github.io/vicflow/compatibility/)).
 > The solver runs on periodic domains and between no-slip walls, with
-> density, buoyancy and color, validated against vic2d, with a NumPy
+> density, buoyancy and color, tested against vic2d reference runs, with a NumPy
 > reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU) whose
 > advection runs as a fused native kernel on GPUs (Triton, Metal); runs can
 > be saved and resumed, and sources stir or feed the flow while it runs, past
@@ -537,8 +537,10 @@ stands for every version and resolves to the latest one.
 
 ## Credits
 
-The numerical method comes from vic2d by Mark J. Stock. If you use Vicflow,
-please also cite it:
+Vicflow owes its numerical method, many of its options and the `stripes`
+recipe to [vic2d](https://github.com/markstock/vic2d) by Mark J. Stock, and
+was inspired by the images he has made with it. If you use Vicflow, please
+also cite vic2d:
 
 ```bibtex
 @Misc{vic2d2004,
