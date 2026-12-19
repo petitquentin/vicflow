@@ -21,8 +21,8 @@ grow into very large images. Click one to step inside and explore its details.
 <figcaption markdown>
 **Jardin.** Thin grey and moss-green stripes carried by a steady current past
 fourteen stones: wakes, trapped eddies, threads rolled up and torn apart.
-16 384 × 8 192 cells, open at both ends; t = 2.67 after 87 440 steps,
-13.7 hours. The stones are solid obstacles in the simulation; their look is
+16 384 × 8 192 cells, open at both ends, t = 2.67 after 87 440 steps,
+13.7 hours. The stones are solid obstacles in the simulation. Their look is
 painted on the image afterwards.
 </figcaption>
 </figure>
@@ -31,7 +31,7 @@ painted on the image afterwards.
 [![A spiral of orange, cream and blue stripes in a square basin, broken into fine turbulence](assets/gallery/thumbs/spirale.webp){ width=720 height=720 loading=lazy }](assets/gallery/spirale.webp){ .glightbox data-type="image" data-title="Spirale" data-description="14 336² cells, t = 2.5, 8 368 steps, 1.5 h" }
 <figcaption markdown>
 **Spirale.** One large vortex in a closed basin winds hundreds of stripes into a
-spiral; their buoyancy (light colors are light fluid) and the walls break it
+spiral. Their buoyancy (light colors are light fluid) and the walls break it
 into fine turbulence. 14 336² cells, t = 2.5, 8 368 steps, 1.5 hours.
 </figcaption>
 </figure>
@@ -59,7 +59,7 @@ density follows the lightness, so light rock rises and dark red sinks.
 <figcaption markdown>
 **Convection.** A basin heated from below and cooled from above: glowing
 plumes rise without end through layers of basalt and carmine.
-20 480 × 10 240 cells, walls at the top and bottom; t = 5 after 33 147 steps,
+20 480 × 10 240 cells, walls at the top and bottom, t = 5 after 33 147 steps,
 8.5 hours. The heating and cooling are [sources](guide/sources.md) that
 relax the density and color of thin bands along the walls.
 </figcaption>
@@ -81,7 +81,7 @@ turbulence. 16 384 × 10 240 cells, t = 3.06, 21 954 steps, 3.4 hours.
 Each of these comes from a scene file of
 [`examples/scenes/`](https://github.com/petitquentin/vicflow/tree/main/examples/scenes),
 run at 2 048 cells along the longer side on an Apple M5 laptop (16 GB).
-The caption gives the command; `python examples/gallery.py render` runs them
+The caption gives the command. `python examples/gallery.py render` runs them
 all. Flows this turbulent are chaotic, so another GPU, or another
 resolution, gives an image of the same flow rather than the same pixels.
 
@@ -120,7 +120,7 @@ eddies. 2 048² cells, t = 3.3, 943 steps, 31 s.
 [![Red and grey particle trails wrapped around dark vortex cores](assets/gallery/thumbs/particles.webp){ width=720 height=720 loading=lazy }](assets/gallery/particles.webp){ .glightbox data-type="image" data-title="Particle trails" data-description="2 048² cells, 800 000 particles, t = 1.8, 1 670 steps, 1 min 41 s" }
 <figcaption markdown>
 **Particle trails.** 800 000 heavy particles in decaying turbulence draw
-their paths; the eddies fling them out of their cores. 2 048² cells,
+their paths. The eddies fling them out of their cores. 2 048² cells,
 t = 1.8, 1 670 steps, 1 min 41 s.
 `vicflow run examples/scenes/particles.toml --n 2048 --until 1.8 --set particles.count=800000`
 </figcaption>

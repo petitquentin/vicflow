@@ -15,7 +15,7 @@ Grid(1024, 512, "open", "open")  # a window on an unbounded plane: 1025 x 513 no
 ```
 
 A periodic axis of `n` cells has `n` nodes (node `n` would wrap back onto
-node 0); a walled or open axis has `n + 1`, the first and last ones on the
+node 0). A walled or open axis has `n + 1`, the first and last ones on the
 edges. `grid.shape` is the shape of every field, and `grid.coords()` returns
 the coordinates of the nodes:
 
@@ -43,7 +43,7 @@ sim = Simulation(grid, np.zeros(grid.shape), viscosity=1e-5, dt=0.002, freestrea
 ## Open boundaries
 
 An open axis lets the fluid flow in and out: a `freestream` can cross it, and
-vortices that reach the edge leave the domain; there is no vorticity
+vortices that reach the edge leave the domain. There is no vorticity
 outside. Density and color flow in with the values on the edge, so color
 bands on the inflow side keep feeding in.
 

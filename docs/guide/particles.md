@@ -15,7 +15,7 @@ flow, and the trails they draw, after vic2d's.
   set without a density field then.
 - `speed` makes particles move faster or slower than the flow (vic2d's `-ps`).
 
-They bounce off walls, wrap around periodic edges, leave through open ones,
+They bounce off walls, wrap around periodic edges, leave through open ones
 and come to rest on obstacles. They move at the end of each step, with the
 velocity at its start and at its end: second order in time.
 
@@ -43,7 +43,7 @@ for k in sim.frames(0.01, until=4.0):
         write_image(f"trails{k:04d}.png", trails.image, bits=16)
 ```
 
-One `Trails` draws a simulation's particles at a time; it starts from where
+One `Trails` draws a simulation's particles at a time. It starts from where
 they are when it is created ([`reset()`][vicflow.particles.Trails.reset]
 starts again). `Trails(blur=)` blurs the trails a little at each draw
 (vic2d's `-pid`) and `Trails(obstacle_shade=)` darkens them in obstacles
@@ -52,12 +52,13 @@ starts again). `Trails(blur=)` blurs the trails a little at each draw
 ## Placing and changing particles
 
 - [`uniform(grid, count)`][vicflow.particles.uniform] spreads particles
-  uniformly over the domain; [`inside(grid, mask, count)`][vicflow.particles.inside]
-  inside a mask or with weights.
+  uniformly over the domain, and
+  [`inside(grid, mask, count)`][vicflow.particles.inside] inside a mask or
+  with weights.
 - [`colors_from(image, count)`][vicflow.particles.colors_from] picks colors
   from random pixels of an image (vic2d's `-cl`, `-ca`).
 - `sim.particles.add(...)` and `sim.particles.remove(...)` change the set
-  between steps; [`Release(times, counts)`][vicflow.particles.Release] is a
+  between steps. [`Release(times, counts)`][vicflow.particles.Release] is a
   callback that adds and removes particles on a schedule (`-pa`, `-pr`).
 
 ## Particles that act on the flow
@@ -82,5 +83,5 @@ A million particles add about 0.6 ms per step at 1024² on an Apple M5 Max (a
 fused kernel samples the velocity), and a draw takes a few milliseconds.
 With a mass, a million particles cost about 9 ms per step.
 
-The particles are saved with the simulation; the trails image is not (save
+The particles are saved with the simulation. The trails image is not (save
 it as an array if needed).

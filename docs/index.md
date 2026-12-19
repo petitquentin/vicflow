@@ -45,13 +45,13 @@ vicflow preview stripes.toml         # live, stirred with the mouse
 <div class="grid cards" markdown>
 
 - **Periodic, walled or open domains.** Each axis is periodic, bounded by
-  no-slip walls, or open onto an unbounded plane; solid obstacles anywhere
+  no-slip walls or open onto an unbounded plane. Solid obstacles anywhere
   in the flow. [Domains](guide/domains.md)
 - **Density and color.** A buoyant density field (Boussinesq) and any number
   of passive color channels, carried in the same pass, read from and
   written to 16-bit PNGs. [Density and color](guide/density-and-color.md)
-- **Particles and trails.** Tracers, heavy and settling particles, two-way
-  coupled if they have mass, and the fading trails they draw.
+- **Particles and trails.** Tracers, heavy and settling particles (two-way
+  coupled if they have mass) and the fading trails they draw.
   [Particles](guide/particles.md)
 - **Sources.** Vortices dropped mid-run, heat and dye poured in, noise that
   keeps the flow stirred, colors fed back from an image.
@@ -68,15 +68,16 @@ vicflow preview stripes.toml         # live, stirred with the mouse
 ## Speed
 
 One time step at 1024² takes 0.32 ms on an NVIDIA RTX 5000 Ada and 2.2 ms on
-an Apple M5; 4096² takes 10 ms and 45 ms.
+an Apple M5. 4096² takes 10 ms and 45 ms.
 See [Running on a GPU](guide/gpu.md).
 
 ## Status
 
 Vicflow 1.0 is stable: the solver, its fields and `vicflow.image` form the
-[public API](reference/index.md), kept within 1.x; scenes, palettes, recipes, sources, particles, scene files and the command line are
-public but experimental, and may still change between minor versions, and
-with them the images they make. See [Compatibility](compatibility.md) and
+[public API](reference/index.md), kept within 1.x. Scenes, palettes,
+recipes, sources, particles, scene files and the command line are public but
+experimental: they may still change between minor versions, and with them
+the images they make. See [Compatibility](compatibility.md) and
 the [changelog](changelog.md).
 
 Vicflow is free software, under the GPL-3.0-or-later license, like vic2d.

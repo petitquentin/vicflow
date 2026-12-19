@@ -23,7 +23,7 @@ GPU-accelerated 2D vortex-in-cell fluid simulator for generative art. High-Reyno
 > The solver runs on periodic domains and between no-slip walls, with
 > density, buoyancy and color, tested against vic2d reference runs, with a NumPy
 > reference backend and a PyTorch backend (CUDA, Apple Silicon, CPU) whose
-> advection runs as a fused native kernel on GPUs (Triton, Metal); runs can
+> advection runs as a fused native kernel on GPUs (Triton, Metal). Runs can
 > be saved and resumed, and sources stir or feed the flow while it runs, past
 > obstacles and through open boundaries. Particles and trails, and scene
 > files run by the `vicflow` command (with a live preview), are experimental.
@@ -48,7 +48,7 @@ The flow is described by its vorticity ω. Each time step:
    RK4 and interpolates ω there with the 4th-order M4′ kernel,
 3. recovers the velocity by solving ∇²ψ = −ω with FFTs, u = ∂ψ/∂y, v = −∂ψ/∂x.
 
-Each axis is periodic, bounded by no-slip walls, or open. Walls carry ψ = 0
+Each axis is periodic, bounded by no-slip walls or open. Walls carry ψ = 0
 (a sine transform, done as an FFT of the odd extension), and create
 vorticity: at every step the wall vorticity is set from the slip velocity
 next to it, then diffuses into the fluid. Open axes are a window on an
@@ -59,7 +59,7 @@ Obstacles anywhere in the flow are penalized (Brinkman): the velocity is
 zeroed in the solid after each solve, and the vorticity that removes is
 added to the flow.
 
-This is vic2d's scheme; its low numerical diffusion is what makes
+This is vic2d's scheme. Its low numerical diffusion is what makes
 Reynolds numbers in the millions possible.
 
 ## Example
@@ -95,10 +95,10 @@ channel = Grid(512, 128, "periodic", "wall")  # 512 x 129 nodes
 ```
 
 A density field is carried by the flow and drives it through buoyancy
-(Boussinesq); with the default gravity, pointing down, heavy fluid sinks
+(Boussinesq). With the default gravity, pointing down, heavy fluid sinks
 (vic2d's points up).
 At a sharp interface the M4′ interpolation overshoots and leaves grid-scale
-ripples; the default `limiter="scalars"` clips the advected density and color
+ripples. The default `limiter="scalars"` clips the advected density and color
 to their local range, and leaves the vorticity alone.
 Rayleigh-Taylor instability, heavy fluid over light:
 
@@ -121,7 +121,7 @@ Color is a stack of passive scalars of shape `(channels, nx, ny)`, usually
 RGB, carried and diffused (`color_diffusivity`) in the same advection pass.
 `vicflow.image` reads and writes PNGs (8 or 16 bits per channel) with y
 pointing up, like vic2d. With `grid=`, an image of any size is resampled to
-the grid's nodes (stretched if its proportions differ); without it, the image
+the grid's nodes (stretched if its proportions differ). Without it, the image
 needs one pixel per node:
 
 ```python
@@ -164,11 +164,11 @@ print(sim.step_count, sim.last_dt)
 ## Open boundaries and obstacles
 
 An open axis lets the fluid flow in and out: a `freestream` can cross it,
-and vortices that reach the edge leave the domain; there is no vorticity
+and vortices that reach the edge leave the domain. There is no vorticity
 outside. Density and color flow in with the values on the edge, so color
 bands on the inflow side keep feeding in.
 `obstacle` is a solid fraction on the nodes (1 solid, 0 fluid, a smoothed
-edge in between); the velocity vanishes in it and its surface sheds
+edge in between). The velocity vanishes in it and its surface sheds
 vorticity. A von Kármán vortex street behind a cylinder:
 
 ```python
@@ -205,11 +205,11 @@ open on both axes takes about 1 GB of host memory at 2048² and 4 GB at
 ## Particles
 
 `vicflow.particles` adds particles carried by the flow, and the trails they
-draw, after vic2d's. Tracers (`tau=0`) follow the fluid exactly; heavy
+draw, after vic2d's. Tracers (`tau=0`) follow the fluid exactly. Heavy
 particles relax towards its velocity over their response time `tau`, so
-they lag behind turns and are flung out of vortices; `settling` makes them
+they lag behind turns and are flung out of vortices. `settling` makes them
 fall along gravity (which may be set without a density field then). They
-bounce off walls, wrap around periodic edges, leave through open ones, and
+bounce off walls, wrap around periodic edges, leave through open ones and
 come to rest on obstacles. A `Trails` image fades a little at each `draw()`
 and takes each particle's color along the path it travelled since:
 
@@ -236,24 +236,24 @@ their drag. A cloud of settling particles then sinks like a dense blob,
 dragging the fluid along: [`examples/sediment.py`](https://github.com/petitquentin/vicflow/tree/main/examples/sediment.py)
 lets a layer of heavy particles break into plunging fingers. `mass` is a
 particle's excess mass over the fluid's density (an area), and needs
-`tau > 0`; a light loading of settling particles, of total mass `M` per unit
+`tau > 0`. A light loading of settling particles, of total mass `M` per unit
 area, weighs like a density `M * settling / tau` (with the default gravity
 and buoyancy, and `speed` 1). The drag is shared between the particles and
 the fluid around them exactly over a step, so heavy loadings stay stable. It
 costs about 9 ms per step for a million particles on an Apple M5 Max.
 
-One `Trails` draws a simulation's particles at a time; it starts from where
+One `Trails` draws a simulation's particles at a time. It starts from where
 they are when it is created (`reset()` starts again).
 `sim.particles.add(...)` and `sim.particles.remove(...)` change the set
 between steps. vic2d's other particle options have their counterparts:
 `Release(times, counts)` is a callback that adds and removes particles on a
-schedule (`-pa`, `-pr`); `colors_from(image, count)` picks colors from random
-pixels of an image (`-cl`, `-ca`); `speed` makes particles move faster or
-slower than the flow (`-ps`); `Trails(blur=)` blurs the trails a little at
+schedule (`-pa`, `-pr`). `colors_from(image, count)` picks colors from random
+pixels of an image (`-cl`, `-ca`). `speed` makes particles move faster or
+slower than the flow (`-ps`). `Trails(blur=)` blurs the trails a little at
 each draw (`-pid`) and `Trails(obstacle_shade=)` darkens them in obstacles
 (`-mcm`). A million particles add about 0.6 ms per step at 1024² on an
 Apple M5 Max (a fused kernel samples the velocity), and a draw takes a few
-milliseconds. The particles are saved with the simulation; the trails
+milliseconds. The particles are saved with the simulation. The trails
 image is not (save it as an array if needed).
 
 ## Long runs: saving, resuming, blow-ups
@@ -262,7 +262,7 @@ image is not (save it as an array if needed).
 JSON header: grid, parameters, time, fields), and `Simulation.load(path)`
 resumes from it, by default where it ran: same backend, device, dtype and
 fused kernel. There the resumed run is bit for bit the one that would have
-carried on (with the same versions of Vicflow, NumPy and PyTorch);
+carried on (with the same versions of Vicflow, NumPy and PyTorch).
 `backend=`, `device=` and `dtype=` move it elsewhere (a GPU run finished on
 the CPU, say), and a warning says so when the saved device or kernel is
 missing. A save is written under a temporary name, flushed to disk and then
@@ -285,9 +285,9 @@ steps of the simulation's count (`sim.run(10_000, callback=report, every=100)`).
 
 A run that blows up stops with `vicflow.SimulationDiverged` (a
 `FloatingPointError`), which names the fields with NaNs or infinities, the
-step, and the last step at which all was finite. The fields are checked
-every 100 steps (`check_finite_every=`; `None` turns it off), at the cost of
-one read back from the GPU per check; with `courant`, a blow-up is caught at
+step and the last step at which all was finite. The fields are checked
+every 100 steps (`check_finite_every=`, where `None` turns it off), at the cost of
+one read back from the GPU per check. With `courant`, a blow-up is caught at
 the next step. `save` refuses a state that is not finite, so it never overwrites a
 good checkpoint with a broken one.
 
@@ -297,7 +297,7 @@ Sources add to the flow while it runs: a vortex dropped at some time, dye or
 heat poured in, noise that keeps the fluid stirred, colors fed back from an
 image. They enter each step together with the buoyancy, before diffusion and
 advection, so they cost no extra solve (assigning `sim.vorticity` between
-steps does); like the buoyancy, they act on the flow from the next step on.
+steps does). Like the buoyancy, they act on the flow from the next step on.
 `vicflow.sources` has ready-made ones (experimental):
 
 ```python
@@ -318,7 +318,7 @@ sim = Simulation(
 ```
 
 `Rate` (a constant input: vic2d's heat source `-qf`), `Impulse` (all at once,
-at a given time; the velocity is then not extrapolated across the jump),
+at a given time, where the velocity is then not extrapolated across the jump),
 `Noise` (vic2d's `-va`, as a white noise whose effect does not depend on the
 step), `Suppress` (wears the strongest
 vortices down: vic2d's `-vr`) and `Relax` (towards a target: vic2d's `-cr`).
@@ -358,13 +358,13 @@ The recipes are `stripes` (thin buoyant color stripes, after Mark J. Stock's
 run19 and run27 images), `rayleigh_taylor` and `turbulence`. Their time step
 follows the flow (`courant=2`: the fastest fluid moves at most 2 cells per
 step), so they are as accurate at 4096 cells as at 256, and run to a time
-rather than a number of steps (`DURATIONS`, the time each was tested to); the
+rather than a number of steps (`DURATIONS`, the time each was tested to). The
 [`examples/`](https://github.com/petitquentin/vicflow/tree/main/examples)
 scripts render them.
 
 `vicflow.scenes` has the building blocks: color `bands` and `stripes`,
-wavy `interface`s and `layers`, `vortex`, `dipole`, `shear_layer`, random
-`turbulence` and smooth `noise`, and `density_from_luminance`. They return
+wavy `interface`s and `layers`, `density_from_luminance`, `vortex`, `dipole`,
+`shear_layer`, random `turbulence` and smooth `noise`. They return
 NumPy arrays to combine freely. Lengths are in domain units and random
 patterns depend on the seed only, so a scene starts the same at 256 cells as
 at 4096: the coarse run is a quick preview of the fine one while the flow is
@@ -437,9 +437,9 @@ has a few scenes. The live preview needs matplotlib:
 ## GPU
 
 On a GPU, install the `torch` extra (`pip install "vicflow[torch]"`) and pick
-the PyTorch backend; it uses CUDA or Apple's MPS when available, in float32,
-with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon; AMD/ROCm
-should work through Triton but is untested).
+the PyTorch backend. It uses CUDA or Apple's MPS when available, in float32,
+with a fused advection kernel (Triton on NVIDIA, Metal on Apple Silicon). AMD/ROCm
+should work through Triton but is untested.
 
 ```python
 sim = Simulation(grid, vorticity, viscosity=1e-4, dt=0.01, backend="torch")
@@ -482,8 +482,8 @@ large time steps and it can blow up next to walls.
 `Grid`, `Simulation`, `SimulationDiverged`, the source protocol `Source`,
 the type aliases exported by `vicflow` and the `vicflow.image` module
 (the file format of `Simulation.save` included: later versions read the
-files of earlier ones) are public and stable (kept within 1.x; the
-package ships type information); `vicflow.scenes`,
+files of earlier ones) are public and stable (kept within 1.x, and the
+package ships type information). `vicflow.scenes`,
 `vicflow.palettes`, `vicflow.recipes`, `vicflow.sources`,
 `vicflow.particles`, the scene file format and the `vicflow` command
 (`vicflow.scenefile`, `vicflow.runs`, `vicflow.preview`) are public but
@@ -508,7 +508,7 @@ uv run --group docs mkdocs serve           # the documentation site, live on htt
 uv run --group docs mkdocs build --strict  # as in CI
 ```
 
-Work happens on `dev`; `main` only receives stable, tagged versions. The
+Work happens on `dev`. `main` only receives stable, tagged versions. The
 documentation site is published to GitHub Pages from `main`.
 
 [`tests/reference/`](https://github.com/petitquentin/vicflow/tree/main/tests/reference)

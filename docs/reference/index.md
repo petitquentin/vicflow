@@ -25,8 +25,8 @@ images they make. Internal modules may change at any time. See
 ## Conventions
 
 - Fields have shape `(nx, ny)` and are indexed `[ix, iy]`, y pointing up,
-  like vic2d; color fields are `(channels, nx, ny)`.
+  like vic2d. Color fields are `(channels, nx, ny)`.
 - Node `(i, j)` sits at `(i h, j h)` with `h = 1 / max(nx, ny)`: the domain's
   longer side has length 1. Lengths, positions and times are in these units.
-- NumPy arrays are float64 by default; the PyTorch backend's tensors are
+- NumPy arrays are float64 by default. The PyTorch backend's tensors are
   float32 by default.

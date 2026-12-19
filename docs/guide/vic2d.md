@@ -46,7 +46,7 @@ may change in a minor version.
 | `-cn` | a fixed `dt = cn / n` on an `n`-cell grid |
 | `-constcn` | `courant`, same units (cells per step) but another rule, so steps differ |
 | `-t` | `density`, with `gravity=(0, 1)` |
-| `-td`, `-cd` | `density_diffusivity`, `color_diffusivity` (Vicflow's default: the viscosity; vic2d's: 1e-3) |
+| `-td`, `-cd` | `density_diffusivity`, `color_diffusivity` (Vicflow's default: the viscosity, vic2d's: 1e-3) |
 | `-m`, `-mf` | `obstacle` (one correction per step instead of up to 100 Poisson solves) |
 | `-qf` | `sources.Rate` |
 | `-va` | `sources.Noise` |
@@ -79,7 +79,7 @@ bit for bit.
   for the vorticity). Over long runs, the values next to the walls differ
   slightly.
 - vic2d stores the advection's departure points in float32, in domain
-  units; Vicflow stores them as node indices plus small offsets. The two
+  units. Vicflow stores them as node indices plus small offsets. The two
   round differently, and at sharp density jumps the buoyancy amplifies
   rounding: on the `img19` recipe at 4096², the runs differ by 2.4 % of the
   maximum vorticity after 10 steps, all of it from this rounding

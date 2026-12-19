@@ -11,8 +11,8 @@ velocity, but the flow as a whole has a limit: when the fastest fluid moves
 more than about 4 cells per step, a run can gain energy and blow up while
 its fields stay finite, so the NaN checks do not stop it. A fixed `dt` that
 suits the start of a run can cross that limit as the flow speeds up (a
-Rayleigh-Taylor run with sharp density layers did, around t = 6; vic2d does
-the same). Vicflow warns once when a run with a fixed `dt` crosses it; use
+Rayleigh-Taylor run with sharp density layers did, around t = 6, and vic2d does
+the same). Vicflow warns once when a run with a fixed `dt` crosses it. Use
 adaptive steps for such flows. Long steps also blur the flow, and the
 explicit diffusion is sub-stepped when the step is too long for it.
 

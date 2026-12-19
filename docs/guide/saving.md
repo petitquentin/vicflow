@@ -37,7 +37,7 @@ entry holding a JSON object (the format and its version, the grid, every
 parameter, the state of the time stepping, where it ran). A file is written
 in the oldest format that holds it, so that older versions read it when they
 can. A later version that needs more in the file writes a new format
-version; within a format version, the `grid` and `parameters` sections are
+version. Within a format version, the `grid` and `parameters` sections are
 read strictly (an unknown or missing key is an error), while `state` and
 `saved_from` may gain keys that older versions ignore. Parameter names in the
 file are those of the version that defined the format: the
@@ -51,7 +51,7 @@ before 1.0.
 
 A run that blows up stops with [`SimulationDiverged`][vicflow.solver.SimulationDiverged]
 (a `FloatingPointError`), which names the fields with NaNs or infinities, the
-step, and the last step at which all was finite:
+step and the last step at which all was finite:
 
 ```python
 from vicflow import SimulationDiverged
@@ -62,8 +62,8 @@ except SimulationDiverged as e:
     print(e)  # which fields, at which step, last finite step
 ```
 
-The fields are checked every 100 steps (`check_finite_every=`; `None` turns
-it off), at the cost of one read back from the GPU per check; with `courant`,
+The fields are checked every 100 steps (`check_finite_every=`, where `None` turns
+it off), at the cost of one read back from the GPU per check. With `courant`,
 a blow-up is caught at the next step. `save` refuses a state that is not
 finite, so it never overwrites a good checkpoint with a broken one.
 

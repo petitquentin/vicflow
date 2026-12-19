@@ -8,7 +8,7 @@ Sources add to the flow while it runs: a vortex dropped at some time, dye or
 heat poured in, noise that keeps the fluid stirred, colors fed back from an
 image. They enter each step together with the buoyancy, before diffusion and
 advection, so they cost no extra Poisson solve (assigning `sim.vorticity`
-between steps does one); like the buoyancy, they act on the flow from the
+between steps does one). Like the buoyancy, they act on the flow from the
 next step on.
 
 ## Ready-made sources
@@ -38,7 +38,7 @@ sim = Simulation(
 | [`Suppress`][vicflow.sources.Suppress] | wears the strongest vortices down | `-vr` |
 | [`Relax`][vicflow.sources.Relax] | relaxes a field towards a target | `-cr` |
 
-Each acts over a time window, `start` to `end`; a step that overlaps it in
+Each acts over a time window, `start` to `end`. A step that overlaps it in
 part gets the matching part of the change, so the result does not depend on
 how the steps fall. `sim.sources` is a list that can change between steps.
 
