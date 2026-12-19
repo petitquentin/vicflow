@@ -225,3 +225,4 @@ __marimo__/
 # Local notes for coding agents, not published
 AGENTS.md
 CLAUDE.md
+.DS_Store
