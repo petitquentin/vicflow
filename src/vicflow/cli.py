@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+import tomllib
 from pathlib import Path
 
 from . import __version__
 
 EXIT_SCENE, EXIT_DIVERGED, EXIT_INTERRUPTED = 1, 3, 130
+DOCS_RUN_DIRECTORY = "https://petitquentin.github.io/vicflow/scene-files/#the-run-directory"
 
 
 def _scene_args(p: argparse.ArgumentParser) -> None:
@@ -143,9 +146,37 @@ def _resume(args) -> int:
     from .runs import Run
 
     run = Run.resume(args.run, until=args.until, **_backend(args))
+    if run.resumed_at >= math.floor(run.info["until"] / run.scene.spec["run"]["interval"] + 1e-9):
+        _nothing_to_resume(args.run, run.info["until"], run.sim.time)
+        return 0
     print(f"resuming {args.run} at t = {run.sim.time:.6g} to {run.info['until']}", flush=True)
     print(_describe(run), flush=True)
     return _go(run, args.quiet)
+
+
+def _nothing_to_resume(directory: Path, until: float, time: float) -> None:
+    """Say why ``resume`` did nothing, and how to run further."""
+    end = None
+    try:  # the end the scene file asks for, if `run --until` made the run shorter
+        with open(directory / "scene.toml", "rb") as f:
+            end = tomllib.load(f).get("run", {}).get("until")
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    if isinstance(end, bool) or not isinstance(end, (int, float)) or end <= until:
+        end = None
+    lines = [
+        f"vicflow: nothing to resume: {directory} ends at t = {until:.6g}, "
+        f"and its last checkpoint is at t = {time:.6g}.",
+        f"To run it further, give a later end: vicflow resume {directory} --until "
+        + (f"{end:g}" if end is not None else f"T, with T after {until:.6g}"),
+    ]
+    if end is not None:
+        lines.append(
+            f"(its scene.toml ends at {end:g}; an earlier --until set this run's "
+            f"end to {until:.6g}.)"
+        )
+    lines.append(f"See {DOCS_RUN_DIRECTORY}")
+    print("\n".join(lines), file=sys.stderr)
 
 
 def _render(args) -> int:

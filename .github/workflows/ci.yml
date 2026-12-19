@@ -92,6 +92,15 @@ jobs:
       - run: uv lock --check
       - run: uv build
       - run: uvx twine check --strict dist/*
+      - name: Check that the sdist is a pax tar (PyPI will require it)
+        run: |
+          python3 - <<'PY'
+          import glob, gzip, sys
+          for f in glob.glob("dist/*.tar.gz"):
+              magic = gzip.open(f).read(265)[257:263]
+              if magic != b"ustar\x00":  # GNU tar writes b"ustar " here
+                  sys.exit(f"{f}: not a pax (POSIX) tar, magic {magic!r}")
+          PY
 
   # The documentation site must build without warnings (docs.yml publishes it from main).
   docs:

@@ -60,6 +60,34 @@ def test_run_overrides_and_progress(scene_file, tmp_path, capsys):
     assert sum(line.startswith("frame ") for line in lines) == 9
 
 
+def test_resume_with_nothing_left_says_how_to_go_on(scene_file, tmp_path, capsys):
+    out = tmp_path / "out"
+    assert main(["run", str(scene_file), "--out", str(out), "--until", "0.05", "--quiet"]) == 0
+    info = (out / "run.json").read_text()
+    stats = (out / "stats.csv").read_text()
+    capsys.readouterr()
+    # the run ends where --until put it: nothing runs, nothing changes, and it says why
+    assert main(["resume", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    err = captured.err
+    assert err.startswith(f"vicflow: nothing to resume: {out} ends at t = 0.05")
+    assert f"vicflow resume {out} --until 0.1\n" in err  # the end in its scene.toml
+    assert "an earlier --until set this run's end to 0.05" in err
+    assert "scene-files/#the-run-directory" in err
+    assert (out / "run.json").read_text() == info
+    assert (out / "stats.csv").read_text() == stats
+    # --until the same time: the same
+    assert main(["resume", str(out), "--until", "0.05"]) == 0
+    assert "nothing to resume" in capsys.readouterr().err
+    # at the scene's own end there is no later end to suggest
+    assert main(["resume", str(out), "--until", "0.1", "--quiet"]) == 0
+    assert main(["resume", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert "--until T, with T after 0.1\n" in err
+    assert "earlier --until" not in err
+
+
 def test_errors_are_one_line(tmp_path, capsys):
     bad = tmp_path / "bad.toml"
     bad.write_text("[run]\nuntil = 1\n[simulation]\nviscocity = 1\n")

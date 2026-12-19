@@ -317,7 +317,10 @@ runs/stripes-20261209-143012/
 Checkpoints are written at frame times, each into a folder of its own that
 appears whole or not at all: an interruption while writing one leaves the
 previous one. `vicflow resume DIR` goes on from the
-last one, to the run's end or to `--until`: on the same machine, the result
+last one, to the run's end or to `--until`. The end of a run started with
+`vicflow run --until` is that time: to go on to the end of the scene, give
+it again (`vicflow resume DIR --until 8`); with nothing left to run,
+`resume` says so. On the same machine, the result
 is the same as a run that never stopped, bit for bit (except the trails on a
 GPU, whose atomic sums vary in their last bits from run to run). After a
 blow-up or Ctrl-C, `run.json` says so and the last checkpoint stays.
