@@ -18,15 +18,15 @@ These pages are generated from the docstrings of the source code.
 The name of the `Simulation(particles=...)` parameter is stable, but the
 `Particles` object it takes is experimental.
 
-Experimental modules may change between minor versions, and with them the
+Experimental modules may change between minor versions and with them the
 images they make. Internal modules may change at any time. See
 [Compatibility](../compatibility.md) for what 1.0 will promise.
 
 ## Conventions
 
 - Fields have shape `(nx, ny)` and are indexed `[ix, iy]`, y pointing up,
-  like vic2d; color fields are `(channels, nx, ny)`.
+  like vic2d. Color fields are `(channels, nx, ny)`.
 - Node `(i, j)` sits at `(i h, j h)` with `h = 1 / max(nx, ny)`: the domain's
   longer side has length 1. Lengths, positions and times are in these units.
-- NumPy arrays are float64 by default; the PyTorch backend's tensors are
+- NumPy arrays are float64 by default. The PyTorch backend's tensors are
   float32 by default.

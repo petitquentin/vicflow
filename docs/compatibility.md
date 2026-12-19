@@ -11,7 +11,7 @@ breaking the stable API takes a new major version. The
 [`vicflow.image`](reference/image.md), the file format of `Simulation.save`
 (later versions read the files of earlier ones) and the source protocol
 (`source(sim, dt) -> dict of changes`). The name of the
-`Simulation(particles=...)` parameter is stable; the `Particles` object it
+`Simulation(particles=...)` parameter is stable. The `Particles` object it
 takes is not.
 
 **Still experimental in 1.0**: `vicflow.palettes`, `vicflow.scenes`,
@@ -29,16 +29,16 @@ Everything else (`vicflow.poisson`, `vicflow.advect`, `vicflow.backends`,
 
 Within 1.x:
 
-- changing a default value or the default method (anything that gives
-  another image from the same script) waits for a major version; new
-  methods come as options first;
-- a bug fix that changes results can come in a minor version, listed under
-  "Changed results" in the changelog;
-- results are not reproducible bit for bit across versions, backends or
+- Changing a default value or the default method (anything that gives
+  another image from the same script) waits for a major version. New
+  methods come as options first.
+- A bug fix that changes results can come in a minor version, listed under
+  "Changed results" in the changelog.
+- Results are not reproducible bit for bit across versions, backends or
   GPUs (rounding differences). Pin the version to replay a run exactly: run
   directories record the version that made them.
 
-The experimental modules are not bound by this; changes to their results
+The experimental modules are not bound by this. Changes to their results
 are noted in the changelog.
 
 Within one version, on the same backend, device and dtype, a run

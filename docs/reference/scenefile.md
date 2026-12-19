@@ -1,6 +1,6 @@
 # Scene files and runs
 
-The [scene file format](../scene-files.md) is the main interface; these
+The [scene file format](../scene-files.md) is the main interface. These
 classes run scene files from Python.
 
 ```python

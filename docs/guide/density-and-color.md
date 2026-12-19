@@ -2,7 +2,7 @@
 
 ## Density and buoyancy
 
-A `density` field is carried by the flow, diffuses with `density_diffusivity`, and
+A `density` field is carried by the flow, diffuses with `density_diffusivity` and
 drives the flow through buoyancy (Boussinesq):
 
 $$
@@ -43,9 +43,9 @@ sim = Simulation(
 At a sharp interface the M4′ interpolation overshoots and leaves grid-scale
 ripples. The default `limiter="scalars"` clips each interpolated value of
 the density and the color to the range of the four nodes of its cell, so
-sharp interfaces stay within their initial range; the vorticity is left
+sharp interfaces stay within their initial range. The vorticity is left
 alone. `"all"` limits the vorticity too, at the price of extra numerical
-dissipation; `"none"` is vic2d's behaviour. On a 512×256 Rayleigh-Taylor run,
+dissipation. `"none"` is vic2d's behaviour. On a 512×256 Rayleigh-Taylor run,
 the density stays within ±1.02 with the limiter, against ±9.5 and visible
 striping without. The limiter costs nothing measurable on a GPU.
 
@@ -61,7 +61,7 @@ the flow. Any number of channels works, for example one per dye.
 [`vicflow.image`](../reference/image.md) reads and writes PNGs (8 or 16
 bits per channel) with y pointing up, like vic2d. With `grid=`, an image of
 any size is resampled to the grid's nodes (stretched if its proportions
-differ); without it, the image needs one pixel per node:
+differ). Without it, the image needs one pixel per node:
 
 ```python
 from vicflow.image import read_color, write_image
@@ -80,12 +80,12 @@ write_image("frame.png", sim.color, bits=16)
 ```
 
 `write_image` takes a `(channels, nx, ny)` stack or a single `(nx, ny)`
-field; `vmin` and `vmax` map a field's values to black and white.
+field. `vmin` and `vmax` map a field's values to black and white.
 
 ## Coloring a density afterwards
 
 A run that carries only a density, colored when the images are written, is
-about twice as fast as one that carries RGB color, and its palette can change
+about twice as fast as one that carries RGB color. Its palette can change
 without running it again. [`palettes.colorize`][vicflow.palettes.colorize]
 paints a scalar field with a [palette](recipes.md#palettes):
 
