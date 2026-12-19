@@ -41,7 +41,6 @@ CPU.
 |---|---|---|---|
 | NVIDIA RTX 5000 Ada (Triton) | 0.32 ms | 10 ms | 43 ms |
 | Apple M5 (Metal) | 2.2 ms | 45 ms | |
-| vic2d on the Apple M5 (CPU, OpenMP) | ~140 ms | | |
 
 Measured with `time_order=1`; the default `time_order=2` costs about 25 %
 more. Density and color add to the advection's cost; carrying a density
