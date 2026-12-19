@@ -9,11 +9,15 @@
 Vicflow simulates incompressible flows at Reynolds numbers in the millions,
 on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
-streets, particle trails. It builds on Mark J. Stock's
-[vic2d](https://github.com/markstock/vic2d): the same numerical scheme,
-validated against it, rewritten in Python with a NumPy reference backend and
-a PyTorch backend whose advection runs as a fused native kernel (Triton on
-NVIDIA, Metal on Apple Silicon).
+streets, particle trails.
+
+Vicflow is inspired by Mark J. Stock's
+[vic2d](https://github.com/markstock/vic2d) and by the images he has made
+with it, and it uses vic2d's numerical method. It offers that method as a
+Python library and a command-line tool, easy to install, with a NumPy
+reference backend and a PyTorch backend whose advection runs as a fused
+native kernel on GPUs (Triton on NVIDIA, Metal on Apple Silicon). See
+[Vicflow and vic2d](guide/vic2d.md).
 
 ```bash
 pip install "vicflow[torch]"

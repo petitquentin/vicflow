@@ -21,8 +21,10 @@ stands for every version and resolves to the latest one.
 
 ## vic2d
 
-The numerical method comes from [vic2d](https://github.com/markstock/vic2d)
-by Mark J. Stock. If you use Vicflow, please also cite it:
+Vicflow owes its numerical method, many of its options and the `stripes`
+recipe to [vic2d](https://github.com/markstock/vic2d) by Mark J. Stock, and
+was inspired by the images he has made with it. If you use Vicflow, please
+also cite vic2d:
 
 ```bibtex
 @Misc{vic2d2004,

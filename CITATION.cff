@@ -9,8 +9,8 @@ abstract: >-
   generative art. It runs on NVIDIA GPUs (CUDA, with a fused Triton advection kernel),
   Apple Silicon (Metal) and CPUs, with a NumPy reference backend. Flows may be periodic,
   bounded by no-slip walls or open, carry density (buoyancy) and color, flow past
-  obstacles, and move particles. It builds on Mark J. Stock's vic2d and is
-  validated against it.
+  obstacles, and move particles. It is inspired by Mark J. Stock's vic2d, uses its
+  numerical method, and takes it as the reference of its tests.
 authors:
   - family-names: Petit
     given-names: Quentin
