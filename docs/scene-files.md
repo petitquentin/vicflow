@@ -1,11 +1,11 @@
 # Scene files and the `vicflow` command
 
 *Experimental: the format may still change between minor versions. Files
-say which version they follow (`vicflow = 1`, the default); later versions
+say which version they follow (`vicflow = 1`, the default). Later versions
 of Vicflow will read older files.*
 
 A scene file is a [TOML](https://toml.io) file that describes a whole run:
-the initial fields, the parameters, what is added during the run, and what
+the initial fields, the parameters, what is added during the run and what
 to write. `examples/scenes/` has a few to start from.
 
 ```bash
@@ -22,7 +22,7 @@ vicflow list                           # recipes, palettes, kinds of block
 
 `python -m vicflow` works too. A mistake in a scene file is reported in one
 line that says where, before anything is written. From Python, `vicflow.scenefile.Scene` reads
-a scene and builds its simulation, and `vicflow.runs.Run` runs it into a
+a scene and builds its simulation. `vicflow.runs.Run` runs it into a
 directory:
 
 ```python
@@ -39,8 +39,8 @@ scene files you trust.
 ## Resolution and seeds
 
 `n` is the number of cells along the longer side of the domain (1024 by
-default; `--n` changes it). Lengths are in domain units (the longer side is
-1), and random patterns depend on the seed only, so `n` changes the
+default, `--n` changes it). Lengths are in domain units (the longer side is
+1). Random patterns depend on the seed only, so `n` changes the
 resolution and nothing else. Values given in cell sizes, like
 `viscosity = "2e-3 h"`, scale with it.
 
@@ -50,7 +50,7 @@ others. Without a seed, one is drawn and recorded in the run's `scene.json`.
 
 ## What to simulate
 
-Either a recipe, or a grid and blocks, or both (blocks replace the recipe's
+A recipe, a grid with blocks or both (blocks replace the recipe's
 fields).
 
 ### `[recipe]`
@@ -77,7 +77,7 @@ A built-in recipe sets `[run] until` to the time it was tested to.
 
 ```toml
 [grid]
-aspect = 2.0        # width over height (default 1); below 1, taller than wide
+aspect = 2.0        # width over height (default 1), below 1 taller than wide
 x = "periodic"      # periodic (default), wall or open
 y = "wall"
 ```
@@ -192,8 +192,8 @@ coefficient = 1e-4
 count = 200000          # placed at random, uniformly ...
 where = { kind = "disk", center = [0.5, 0.5], radius = 0.2 }   # ... or with these weights
 tau = 0.02              # tau, settling, speed, mass: as vicflow.particles.Particles
-palette = "ember"       # colored along the palette by position (by = "y", the default, or "x");
-                        # or color = "#ffffff"; or colors_from = "field" (the color under them)
+palette = "ember"       # colored along the palette by position (by = "y", the default, or "x"),
+                        # or color = "#ffffff", or colors_from = "field" (the color under them)
                         # or colors_from = "photo.png" (random pixels)
 release = { times = [0, 1, 3], counts = [0, 50000, 50000] }   # a count on a schedule
 
@@ -229,8 +229,8 @@ keep_checkpoints = false  # true keeps one per checkpoint, not only the latest
 field = "color"         # color, density, vorticity, speed, obstacle or trails
 name = "color"          # the folder and file names (default: the field)
 bits = 16               # 8 (default) or 16
-palette = "ocean"       # scalar fields (default: gray; vorticity: blue-white-red)
-vmin = -1.0             # the range (defaults: color, obstacle, trails [0, 1]; density [-1, 1])
+palette = "ocean"       # scalar fields (default: gray, and blue-white-red for the vorticity)
+vmin = -1.0             # the range (defaults: [0, 1] for color, obstacle and trails, [-1, 1] for density)
 vmax = 1.0
 every = 1               # every how many frames
 downsample = 1          # averages k x k nodes into a pixel
@@ -238,7 +238,7 @@ downsample = 1          # averages k x k nodes into a pixel
 
 Without `vmin` and `vmax`, the vorticity's range is `[-m, m]` and the
 speed's `[0, m]`, `m` the largest magnitude seen so far in the run (so the
-range only grows). Without `[[images]]`, the scene writes its trails, or else
+range only grows). Without `[[images]]`, the scene writes its trails or else
 its color, density or vorticity.
 
 ### `[raw]`
@@ -252,7 +252,7 @@ every = 1
 
 The fields of each frame, as `raw/frame_00000.npz` (one array per field,
 plus `time`, `step` and `frame`). `vicflow render RUN` draws images again from
-them, with the run's `[[images]]`, those of another scene file (`--scene`),
+them, with the run's `[[images]]`, those of another scene file (`--scene`)
 or one given on the command line (`--field`, `--palette`, `--vmin`,
 `--vmax`, `--bits`, `--downsample`, `--name`). Raw fields are large (a 4096²
 RGB color field is 200 MB per frame in float32): keep the ones you will
@@ -274,18 +274,18 @@ max_speed = 2.0         # the push brush's top speed
 
 `vicflow preview scene.toml` runs the scene in a window. The mouse pushes the
 fluid along a drag (push brush), paints the brush color (dye brush) or spins
-up a vortex while held (spin brush; the right button spins the other way).
+up a vortex while held (spin brush, the right button spins the other way).
 
 | key | |
 |---|---|
 | `p`, space | pause / go on (paused, the brush still works) |
 | `.` | one step |
-| `+` / `-` | faster / slower: more steps between two images, or slow motion |
+| `+` / `-` | faster / slower: more steps between two images or slow motion |
 | `1` `2` `3` | push, dye, spin brush (`m`: the next one) |
 | `[` / `]` | smaller / larger brush |
-| `c` | next paint color: `brush_colors`, or `brush_color` then the scene's palette |
+| `c` | next paint color: `brush_colors` or `brush_color` then the scene's palette |
 | `n` / `b` | next / previous image |
-| `z` | stop the flow (vorticity set to zero; the paint stays) |
+| `z` | stop the flow (vorticity set to zero, the paint stays) |
 | `r` | restart from time 0 |
 | `s` | save the image shown (a PNG at the simulation's resolution) |
 | `h` | show the keys in the window |
@@ -319,7 +319,7 @@ appears whole or not at all: an interruption while writing one leaves the
 previous one. `vicflow resume DIR` goes on from the
 last one, to the run's end or to `--until`. The end of a run started with
 `vicflow run --until` is that time: to go on to the end of the scene, give
-it again (`vicflow resume DIR --until 8`); with nothing left to run,
+it again (`vicflow resume DIR --until 8`). With nothing left to run,
 `resume` says so. On the same machine, the result
 is the same as a run that never stopped, bit for bit (except the trails on a
 GPU, whose atomic sums vary in their last bits from run to run). After a

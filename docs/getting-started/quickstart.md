@@ -2,7 +2,7 @@
 
 ## A periodic box
 
-A [`Grid`][vicflow.grid.Grid] sets the resolution and the boundaries, and a
+A [`Grid`][vicflow.grid.Grid] sets the resolution and the boundaries. A
 [`Simulation`][vicflow.solver.Simulation] holds the fields and steps them in
 time. The flow starts from a vorticity field:
 
@@ -48,7 +48,7 @@ write_image("vorticity.png", rgb, bits=16)
 
 ## Changing a field mid-run
 
-The fields are properties. Assigning one replaces it, and assigning the
+The fields are properties. Assigning one replaces it. Assigning the
 vorticity recomputes the velocity:
 
 ```python

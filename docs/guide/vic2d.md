@@ -1,7 +1,8 @@
 # Vicflow and vic2d
 
-Vicflow comes from [vic2d](https://github.com/markstock/vic2d), Mark J.
-Stock's vortex-in-cell simulator, and from the images he has made with it.
+Vicflow comes from Mark J. Stock's vortex-in-cell simulator
+[vic2d](https://github.com/markstock/vic2d) and from the images he has made
+with it.
 The numerical method, the order of operations, many of the options and the
 `stripes` recipe (after his run19 and run27 images) are vic2d's. What
 Vicflow adds is a Python library and a command-line tool around that
@@ -30,10 +31,10 @@ sim = Simulation(
 ```
 
 A run then stays close to the same run in vic2d. The two codes round
-differently (see [Differences](#differences)), and small differences grow
+differently (see [Differences](#differences)) and small differences grow
 in unstable flows.
 
-`vic2d_mean_flow` is experimental: it is there to compare with vic2d, and
+`vic2d_mean_flow` is experimental: it is there to compare with vic2d and
 may change in a minor version.
 
 ## Corresponding options
@@ -46,7 +47,7 @@ may change in a minor version.
 | `-cn` | a fixed `dt = cn / n` on an `n`-cell grid |
 | `-constcn` | `courant`, same units (cells per step) but another rule, so steps differ |
 | `-t` | `density`, with `gravity=(0, 1)` |
-| `-td`, `-cd` | `density_diffusivity`, `color_diffusivity` (Vicflow's default: the viscosity; vic2d's: 1e-3) |
+| `-td`, `-cd` | `density_diffusivity`, `color_diffusivity` (Vicflow's default: the viscosity, vic2d's: 1e-3) |
 | `-m`, `-mf` | `obstacle` (one correction per step instead of up to 100 Poisson solves) |
 | `-qf` | `sources.Rate` |
 | `-va` | `sources.Noise` |
@@ -75,12 +76,12 @@ bit for bit.
 ## Differences
 
 - Next to walls, Vicflow diffuses density and color with a mirror image
-  beyond the wall, and vic2d with a one-sided stencil (which Vicflow keeps
+  beyond the wall and vic2d with a one-sided stencil (which Vicflow keeps
   for the vorticity). Over long runs, the values next to the walls differ
   slightly.
 - vic2d stores the advection's departure points in float32, in domain
-  units; Vicflow stores them as node indices plus small offsets. The two
-  round differently, and at sharp density jumps the buoyancy amplifies
+  units. Vicflow stores them as node indices plus small offsets. The two
+  round differently. At sharp density jumps the buoyancy amplifies
   rounding: on the `img19` recipe at 4096², the runs differ by 2.4 % of the
   maximum vorticity after 10 steps, all of it from this rounding
   ([details](https://github.com/petitquentin/vicflow/tree/main/benchmarks/vic2d-comparison)).

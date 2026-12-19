@@ -23,16 +23,16 @@ for 1.1, once they have been used for real pieces.
 
 **Results.** Within 1.x:
 
-- changing a default value or the default method (anything that gives
-  another image from the same script) waits for a major version; new
-  methods come as options first;
-- a bug fix that changes results can come in a minor version, listed under
-  "Changed results" in the CHANGELOG;
-- results are not reproducible bit for bit across versions, backends or
+- Changing a default value or the default method (anything that gives
+  another image from the same script) waits for a major version. New
+  methods come as options first.
+- A bug fix that changes results can come in a minor version, listed under
+  "Changed results" in the CHANGELOG.
+- Results are not reproducible bit for bit across versions, backends or
   GPUs (rounding differences). Pin the version to replay a run exactly: run
   directories record the version that made them.
 
-The experimental modules are not bound by this; changes to their results
+The experimental modules are not bound by this. Changes to their results
 are noted in the CHANGELOG.
 
 Supported versions follow CPython's: every Python version still maintained
@@ -42,11 +42,11 @@ upstream (3.11 to 3.14 today), NumPy ≥ 2.0, PyTorch ≥ 2.14.
 
 Additions that do not break anything, in no fixed order:
 
-- stable scene files and `vicflow` command;
+- stable scene files and `vicflow` command
 - performance and memory: fused or spectral diffusion, a real DST/DCT on
   walled axes instead of the odd extension, smaller Poisson symbols, so
-  that 12288² fits in 16 GB;
+  that 12288² fits in 16 GB
 - more of vic2d: moving and slip walls, variable diffusivity, heat sources,
-  radial gravity, strong stratification, moving obstacles;
-- color advection in Oklab, a no-flux wall condition for scalars;
-- AMD GPUs (ROCm), once tested on real hardware.
+  radial gravity, strong stratification, moving obstacles
+- color advection in Oklab, a no-flux wall condition for scalars
+- AMD GPUs (ROCm), once tested on real hardware

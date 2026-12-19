@@ -10,7 +10,7 @@
 
 ## Type aliases
 
-For annotations; they check nothing at run time.
+For annotations. They check nothing at run time.
 
 ::: vicflow.Array
 

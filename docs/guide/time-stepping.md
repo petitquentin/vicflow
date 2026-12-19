@@ -11,16 +11,16 @@ velocity, but the flow as a whole has a limit: when the fastest fluid moves
 more than about 4 cells per step, a run can gain energy and blow up while
 its fields stay finite, so the NaN checks do not stop it. A fixed `dt` that
 suits the start of a run can cross that limit as the flow speeds up (a
-Rayleigh-Taylor run with sharp density layers did, around t = 6; vic2d does
-the same). Vicflow warns once when a run with a fixed `dt` crosses it; use
-adaptive steps for such flows. Long steps also blur the flow, and the
+Rayleigh-Taylor run with sharp density layers did around t = 6, in vic2d
+as well). Vicflow warns once when a run with a fixed `dt` crosses it. Use
+adaptive steps for such flows. Long steps also blur the flow. The
 explicit diffusion is sub-stepped when the step is too long for it.
 
 ## Adaptive steps
 
-With `courant`, `dt` becomes the largest step, and each step is shortened
+With `courant`, `dt` becomes the largest step and each step is shortened
 so that the fastest fluid moves at most `courant` cells. This suits runs
-that start at rest and speed up, such as Rayleigh-Taylor, and keeps a scene
+that start at rest and speed up, such as Rayleigh-Taylor. It keeps a scene
 as accurate at 4096 cells as at 256. Keep `courant` at 3 or less: above
 about 4, a run can blow up (see above). The step grows by at most a factor
 1.4 from one step to the next.
@@ -72,5 +72,5 @@ sim.run(10_000, callback=report, every=100)
 ## Diagnostics
 
 `sim.kinetic_energy()`, `sim.max_speed()` and `sim.max_vorticity()` give
-quick numbers about the flow, and `sim.to_numpy(field)` copies any field to
+quick numbers about the flow. `sim.to_numpy(field)` copies any field to
 a NumPy array (from a GPU too).
