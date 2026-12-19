@@ -4,7 +4,7 @@
     `vicflow.particles` may still change between minor versions.
 
 [`vicflow.particles`](../reference/particles.md) adds particles carried by the
-flow, and the trails they draw, after vic2d's.
+flow and the trails they draw, after vic2d's.
 
 ## Kinds of particles
 
@@ -52,7 +52,7 @@ starts again). `Trails(blur=)` blurs the trails a little at each draw
 ## Placing and changing particles
 
 - [`uniform(grid, count)`][vicflow.particles.uniform] spreads particles
-  uniformly over the domain, and
+  uniformly over the domain and
   [`inside(grid, mask, count)`][vicflow.particles.inside] inside a mask or
   with weights.
 - [`colors_from(image, count)`][vicflow.particles.colors_from] picks colors
@@ -69,10 +69,10 @@ dragging the fluid along:
 [`examples/sediment.py`](https://github.com/petitquentin/vicflow/tree/main/examples/sediment.py)
 lets a layer of heavy particles break into plunging fingers.
 
-`mass` is a particle's excess mass over the fluid's density (an area), and
+`mass` is a particle's excess mass over the fluid's density (an area) and
 needs `tau > 0`. A light loading of settling particles, of total mass `M`
 per unit area, weighs like a density `M * settling / tau` (with the default
-gravity and buoyancy, and `speed` 1). The drag is shared between the
+gravity and buoyancy and `speed` 1). The drag is shared between the
 particles and the fluid around them exactly over a step, so heavy loadings
 stay stable. On GPUs the deposit onto the grid is done in fixed point, so a
 coupled run repeats and resumes bit for bit.
@@ -80,7 +80,7 @@ coupled run repeats and resumes bit for bit.
 ## Cost
 
 A million particles add about 0.6 ms per step at 1024² on an Apple M5 Max (a
-fused kernel samples the velocity), and a draw takes a few milliseconds.
+fused kernel samples the velocity). A draw takes a few milliseconds.
 With a mass, a million particles cost about 9 ms per step.
 
 The particles are saved with the simulation. The trails image is not (save

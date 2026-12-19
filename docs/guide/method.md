@@ -25,14 +25,14 @@ Each step follows vic2d's order of operations:
    sub-stepped when the step is too long for it. This is how the walls feed
    vorticity into the fluid. The density and the color diffuse too.
 4. **Advection.** Every grid node traces its fluid back along the velocity
-   with RK4, and interpolates the vorticity, density and color there with the
+   with RK4 and interpolates the vorticity, density and color there with the
    fourth-order M4′ kernel (semi-Lagrangian advection).
 5. **Velocity.** Solve $\nabla^2 \psi = -\omega$ with FFTs and differentiate
    $\psi$. On walls $\psi = 0$ (a sine transform, done as an FFT of the odd
    extension).
 
 This is vic2d's scheme. Semi-Lagrangian advection has no time-step limit
-from the flow speed, and M4′ adds very little numerical diffusion, which is
+from the flow speed. M4′ adds very little numerical diffusion, which is
 what makes Reynolds numbers in the millions possible.
 
 ## Boundaries
@@ -48,8 +48,8 @@ Each axis is periodic, bounded by no-slip walls or open
   Laplacian on an infinite lattice, done as an FFT of twice the size
   (Hockney and Eastwood's method), so nothing is imposed on the edges.
 - **Obstacles** anywhere in the flow are penalized (Brinkman): the velocity
-  is multiplied by $1 - \chi$ after each solve, $\chi$ the solid fraction,
-  and the vorticity this removes enters the next step, with no extra solve.
+  is multiplied by $1 - \chi$ after each solve, $\chi$ the solid fraction.
+  The vorticity this removes enters the next step, with no extra solve.
 
 ## Differences from vic2d
 
@@ -82,7 +82,7 @@ domain size.
 ## Validation
 
 `tests/reference/` holds vic2d runs (a shear layer, an elliptical vortex,
-Rayleigh-Taylor) that the test suite compares against, and the NumPy
+Rayleigh-Taylor) that the test suite compares against. The NumPy
 backend is checked against analytic solutions (Taylor-Green decay,
 Lamb-Oseen vortices, convergence orders). A 1024² decaying turbulence
 stays 0.999 correlated with vic2d at t = 2. The cylinder wake at Re = 140

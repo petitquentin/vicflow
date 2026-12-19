@@ -12,7 +12,7 @@ w = sim.to_numpy(sim.vorticity)  # a NumPy copy of a field on the GPU
 
 The backend uses CUDA or Apple's MPS when available, otherwise the CPU.
 `device=` picks one (`"cuda:1"`, `"cpu"`). Fields live on the device: the
-properties `sim.vorticity`, `sim.density`, ... return torch tensors, and
+properties `sim.vorticity`, `sim.density`, ... return torch tensors.
 `sim.to_numpy` copies them back. Fields given as NumPy arrays are copied to
 the device.
 
@@ -53,6 +53,6 @@ uv run python benchmarks/step_time.py
 
 ## Memory
 
-A field at 4096² takes 64 MB in float32, and each density or color channel
+A field at 4096² takes 64 MB in float32. Each density or color channel
 adds its own and its work arrays. Open boundaries need more host memory to
 build their Green's function: see [Domains](domains.md#open-boundaries).

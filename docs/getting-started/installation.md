@@ -60,9 +60,9 @@ sim = Simulation(grid, np.zeros(grid.shape), viscosity=1e-4, dt=0.01, backend="t
 print(sim.device, sim.fused_kernel)  # e.g. "mps metal", "cuda:0 triton"
 ```
 
-`sim.fused_kernel` is `None` on the CPU, or when no fused kernel could be
+`sim.fused_kernel` is `None` on the CPU or when no fused kernel could be
 built: the run still works, with plain PyTorch operations, about 20 times
-slower, and a warning says so. `Simulation(..., fused_kernel=False)` turns
+slower. A warning says so. `Simulation(..., fused_kernel=False)` turns
 it off on purpose (the reference path, to compare). `vicflow run` records
 the device and kernel in each run directory.
 

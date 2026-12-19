@@ -7,13 +7,13 @@
 *Jardin*, 16 384 × 8 192 cells on one GPU. More in the [gallery](gallery.md).
 
 Vicflow simulates incompressible flows at Reynolds numbers in the millions,
-on NVIDIA GPUs, Apple Silicon or the CPU, and turns them into
+on NVIDIA GPUs, Apple Silicon or the CPU. It turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
 streets, particle trails.
 
 Vicflow is inspired by Mark J. Stock's
 [vic2d](https://github.com/markstock/vic2d) and by the images he has made
-with it, and it uses vic2d's numerical method. It offers that method as a
+with it. It uses vic2d's numerical method and offers it as a
 Python library and a command-line tool, easy to install, with a NumPy
 reference backend and a PyTorch backend whose advection runs as a fused
 native kernel on GPUs (Triton on NVIDIA, Metal on Apple Silicon). See
@@ -76,7 +76,7 @@ See [Running on a GPU](guide/gpu.md).
 Vicflow 1.0 is stable: the solver, its fields and `vicflow.image` form the
 [public API](reference/index.md), kept within 1.x. Scenes, palettes,
 recipes, sources, particles, scene files and the command line are public but
-experimental: they may still change between minor versions, and with them
+experimental: they may still change between minor versions and with them
 the images they make. See [Compatibility](compatibility.md) and
 the [changelog](changelog.md).
 

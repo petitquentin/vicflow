@@ -16,7 +16,7 @@ Grid(1024, 512, "open", "open")  # a window on an unbounded plane: 1025 x 513 no
 
 A periodic axis of `n` cells has `n` nodes (node `n` would wrap back onto
 node 0). A walled or open axis has `n + 1`, the first and last ones on the
-edges. `grid.shape` is the shape of every field, and `grid.coords()` returns
+edges. `grid.shape` is the shape of every field. `grid.coords()` returns
 the coordinates of the nodes:
 
 ```python
@@ -42,13 +42,13 @@ sim = Simulation(grid, np.zeros(grid.shape), viscosity=1e-5, dt=0.002, freestrea
 
 ## Open boundaries
 
-An open axis lets the fluid flow in and out: a `freestream` can cross it, and
+An open axis lets the fluid flow in and out: a `freestream` can cross it and
 vortices that reach the edge leave the domain. There is no vorticity
 outside. Density and color flow in with the values on the edge, so color
 bands on the inflow side keep feeding in.
 
 Any axis can be open, the other one periodic, walled or open. Open
-boundaries need the default `poisson="fd2"`, and `vic2d_mean_flow` is not
+boundaries need the default `poisson="fd2"`. `vic2d_mean_flow` is not
 available with them. Building the solver for a grid open on both axes takes
 about 1 GB of host memory at 2048² and 4 GB at 4096², once (1.7 GB at 4096²
 with one open axis).

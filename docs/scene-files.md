@@ -22,7 +22,7 @@ vicflow list                           # recipes, palettes, kinds of block
 
 `python -m vicflow` works too. A mistake in a scene file is reported in one
 line that says where, before anything is written. From Python, `vicflow.scenefile.Scene` reads
-a scene and builds its simulation, and `vicflow.runs.Run` runs it into a
+a scene and builds its simulation. `vicflow.runs.Run` runs it into a
 directory:
 
 ```python
@@ -40,7 +40,7 @@ scene files you trust.
 
 `n` is the number of cells along the longer side of the domain (1024 by
 default, `--n` changes it). Lengths are in domain units (the longer side is
-1), and random patterns depend on the seed only, so `n` changes the
+1). Random patterns depend on the seed only, so `n` changes the
 resolution and nothing else. Values given in cell sizes, like
 `viscosity = "2e-3 h"`, scale with it.
 
@@ -238,7 +238,7 @@ downsample = 1          # averages k x k nodes into a pixel
 
 Without `vmin` and `vmax`, the vorticity's range is `[-m, m]` and the
 speed's `[0, m]`, `m` the largest magnitude seen so far in the run (so the
-range only grows). Without `[[images]]`, the scene writes its trails, or else
+range only grows). Without `[[images]]`, the scene writes its trails or else
 its color, density or vorticity.
 
 ### `[raw]`
@@ -252,7 +252,7 @@ every = 1
 
 The fields of each frame, as `raw/frame_00000.npz` (one array per field,
 plus `time`, `step` and `frame`). `vicflow render RUN` draws images again from
-them, with the run's `[[images]]`, those of another scene file (`--scene`),
+them, with the run's `[[images]]`, those of another scene file (`--scene`)
 or one given on the command line (`--field`, `--palette`, `--vmin`,
 `--vmax`, `--bits`, `--downsample`, `--name`). Raw fields are large (a 4096²
 RGB color field is 200 MB per frame in float32): keep the ones you will
@@ -280,10 +280,10 @@ up a vortex while held (spin brush, the right button spins the other way).
 |---|---|
 | `p`, space | pause / go on (paused, the brush still works) |
 | `.` | one step |
-| `+` / `-` | faster / slower: more steps between two images, or slow motion |
+| `+` / `-` | faster / slower: more steps between two images or slow motion |
 | `1` `2` `3` | push, dye, spin brush (`m`: the next one) |
 | `[` / `]` | smaller / larger brush |
-| `c` | next paint color: `brush_colors`, or `brush_color` then the scene's palette |
+| `c` | next paint color: `brush_colors` or `brush_color` then the scene's palette |
 | `n` / `b` | next / previous image |
 | `z` | stop the flow (vorticity set to zero, the paint stays) |
 | `r` | restart from time 0 |

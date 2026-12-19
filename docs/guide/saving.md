@@ -4,7 +4,7 @@
 
 [`sim.save(path)`][vicflow.solver.Simulation.save] writes the whole state
 to a file (NumPy's `.npz`, with a JSON header: grid, parameters, time,
-fields, particles), and [`Simulation.load(path)`][vicflow.solver.Simulation.load]
+fields, particles). [`Simulation.load(path)`][vicflow.solver.Simulation.load]
 resumes from it:
 
 ```python
@@ -25,14 +25,14 @@ By default, `load` resumes where the run ran: same backend, device, dtype
 and fused kernel. There the resumed run is bit for bit the one that would
 have carried on (with the same versions of Vicflow, NumPy and PyTorch).
 `backend=`, `device=` and `dtype=` move it elsewhere (a GPU run finished on
-the CPU, say), and a warning says so when the saved device or kernel is
+the CPU, say). A warning says so when the saved device or kernel is
 missing.
 
 A save is written under a temporary name, flushed to disk and then renamed,
 so a crash mid-save leaves the previous file whole. The format is versioned:
 files of a version of Vicflow load in all later ones.
 
-The file is a NumPy `.npz` archive: one array per field, and a `header`
+The file is a NumPy `.npz` archive: one array per field and a `header`
 entry holding a JSON object (the format and its version, the grid, every
 parameter, the state of the time stepping, where it ran). A file is written
 in the oldest format that holds it, so that older versions read it when they
@@ -67,11 +67,11 @@ it off), at the cost of one read back from the GPU per check. With `courant`,
 a blow-up is caught at the next step. `save` refuses a state that is not
 finite, so it never overwrites a good checkpoint with a broken one.
 
-Common causes are a time step too long for the flow (use `courant`), and
+Common causes are a time step too long for the flow (use `courant`) and
 `time_order=1` next to walls.
 
 ## Run directories
 
 The [`vicflow` command](../scene-files.md) does all of this for you: it
 writes checkpoints at frame times into a run directory, records the
-versions and device, and `vicflow resume` goes on from the last one.
+versions and device. `vicflow resume` goes on from the last one.

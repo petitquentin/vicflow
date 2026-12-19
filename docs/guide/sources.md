@@ -46,7 +46,7 @@ how the steps fall. `sim.sources` is a list that can change between steps.
 
 A source is any function `source(sim, dt)` returning the change it makes
 over the step, as a dict of arrays for `"vorticity"`, `"density"` or
-`"color"`, or `None` when it does nothing this step:
+`"color"` (or `None` when it does nothing this step):
 
 ```python
 def stir(sim, dt):  # a vortex that turns at the center, then fades
@@ -54,8 +54,8 @@ def stir(sim, dt):  # a vortex that turns at the center, then fades
 ```
 
 The source sees the fields and time of the start of the step. The arrays
-have the field's shape, or broadcast to it (a `(nx, ny)` array adds the same
-to every color channel). Every source sees the same state, and their changes
+have the field's shape or broadcast to it (a `(nx, ny)` array adds the same
+to every color channel). Every source sees the same state and their changes
 add up.
 
 They may be NumPy arrays or arrays of the simulation's backend (torch

@@ -85,7 +85,7 @@ field. `vmin` and `vmax` map a field's values to black and white.
 ## Coloring a density afterwards
 
 A run that carries only a density, colored when the images are written, is
-about twice as fast as one that carries RGB color, and its palette can change
+about twice as fast as one that carries RGB color. Its palette can change
 without running it again. [`palettes.colorize`][vicflow.palettes.colorize]
 paints a scalar field with a [palette](recipes.md#palettes):
 

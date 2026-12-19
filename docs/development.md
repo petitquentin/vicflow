@@ -47,9 +47,9 @@ checklist, GPU tests included, is
 
 - The NumPy backend (`advect.py`, `diffusion.py`, `poisson.py`) is the
   reference oracle, kept simple and readable. New physics goes there first,
-  with tests (analytic cases, and vic2d reference cases when they apply),
-  then into the PyTorch backend, tested against NumPy, and into the fused
-  kernels, tested against the PyTorch path.
+  with tests (analytic cases and vic2d reference cases when they apply),
+  then into the PyTorch backend (tested against NumPy) and into the fused
+  kernels (tested against the PyTorch path).
 - Defaults favour stable, artefact-free runs. Matching vic2d is an option.
 - Any state a step depends on is saved and restored by `save`/`load`:
   resuming is bit for bit.

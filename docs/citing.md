@@ -22,7 +22,7 @@ stands for every version and resolves to the latest one.
 ## vic2d
 
 Vicflow owes its numerical method, many of its options and the `stripes`
-recipe to [vic2d](https://github.com/markstock/vic2d) by Mark J. Stock, and
+recipe to [vic2d](https://github.com/markstock/vic2d) by Mark J. Stock. It
 was inspired by the images he has made with it. If you use Vicflow, please
 also cite vic2d:
 

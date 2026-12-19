@@ -82,8 +82,8 @@ Each of these comes from a scene file of
 [`examples/scenes/`](https://github.com/petitquentin/vicflow/tree/main/examples/scenes),
 run at 2 048 cells along the longer side on an Apple M5 laptop (16 GB).
 The caption gives the command. `python examples/gallery.py render` runs them
-all. Flows this turbulent are chaotic, so another GPU, or another
-resolution, gives an image of the same flow rather than the same pixels.
+all. Flows this turbulent are chaotic, so another GPU or another
+resolution gives an image of the same flow rather than the same pixels.
 
 <div class="vf-gallery" markdown>
 
