@@ -1,10 +1,9 @@
 # Compatibility
 
-Vicflow 1.0.0rc1 is the release candidate for 1.0 (`pip install --pre
-vicflow`): 1.0.0 will be the same unless using it shows a problem, and the
-[changelog](changelog.md) will say so if it does. 1.0 is a promise about
-compatibility rather than a feature milestone: from then on, breaking the
-stable API takes a new major version.
+Vicflow follows [Semantic Versioning](https://semver.org/) since 1.0.0.
+1.0 is a promise about compatibility rather than a feature milestone:
+breaking the stable API takes a new major version. The
+[changelog](changelog.md) says what each version changes.
 
 ## What is stable
 
@@ -52,4 +51,4 @@ Supported versions follow CPython's: every Python version still maintained
 upstream (3.11 to 3.14 today), NumPy ≥ 2.0, PyTorch ≥ 2.14.
 
 See the [roadmap](https://github.com/petitquentin/vicflow/blob/main/ROADMAP.md)
-for what comes before and after 1.0.
+for what comes next.
