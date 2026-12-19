@@ -11,13 +11,13 @@ on NVIDIA GPUs, Apple Silicon or the CPU. It turns them into
 images: marbled colors, buoyant plumes, Rayleigh-Taylor fingers, vortex
 streets, particle trails.
 
-Vicflow is inspired by Mark J. Stock's
-[vic2d](https://github.com/markstock/vic2d) and by the images he has made
-with it. It uses vic2d's numerical method and offers it as a
-Python library and a command-line tool, easy to install, with a NumPy
-reference backend and a PyTorch backend whose advection runs as a fused
-native kernel on GPUs (Triton on NVIDIA, Metal on Apple Silicon). See
-[Vicflow and vic2d](guide/vic2d.md).
+Vicflow builds on the numerical method of Mark J. Stock's
+[vic2d](https://github.com/markstock/vic2d) and draws its inspiration from
+the images he has made with that simulator. The same method is available
+here in Python, as a library and a command-line tool that are easy to
+install. A NumPy backend serves as the reference and a PyTorch backend runs
+the advection as a fused native kernel on GPUs (Triton on NVIDIA, Metal on
+Apple Silicon). See [Vicflow and vic2d](guide/vic2d.md).
 
 ```bash
 pip install "vicflow[torch]"
