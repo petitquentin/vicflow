@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 import tomllib
 from pathlib import Path
@@ -146,35 +145,49 @@ def _resume(args) -> int:
     from .runs import Run
 
     run = Run.resume(args.run, until=args.until, **_backend(args))
-    if run.resumed_at >= math.floor(run.info["until"] / run.scene.spec["run"]["interval"] + 1e-9):
-        _nothing_to_resume(args.run, run.info["until"], run.sim.time)
+    # nothing left to run: say so and change nothing, unless the run is not marked
+    # finished yet (stopped after its last checkpoint): go() then marks it
+    if run.resumed_at >= run.last_frame() and (
+        args.until is not None or run.info["status"] == "finished"
+    ):
+        _nothing_to_resume(args.run, run, args.until)
         return 0
     print(f"resuming {args.run} at t = {run.sim.time:.6g} to {run.info['until']}", flush=True)
     print(_describe(run), flush=True)
     return _go(run, args.quiet)
 
 
-def _nothing_to_resume(directory: Path, until: float, time: float) -> None:
-    """Say why ``resume`` did nothing, and how to run further."""
-    end = None
-    try:  # the end the scene file asks for, if `run --until` made the run shorter
-        with open(directory / "scene.toml", "rb") as f:
-            end = tomllib.load(f).get("run", {}).get("until")
-    except (OSError, tomllib.TOMLDecodeError):
-        pass
-    if isinstance(end, bool) or not isinstance(end, (int, float)) or end <= until:
-        end = None
-    lines = [
-        f"vicflow: nothing to resume: {directory} ends at t = {until:.6g}, "
-        f"and its last checkpoint is at t = {time:.6g}.",
-        f"To run it further, give a later end: vicflow resume {directory} --until "
-        + (f"{end:g}" if end is not None else f"T, with T after {until:.6g}"),
-    ]
-    if end is not None:
-        lines.append(
-            f"(its scene.toml ends at {end:g}; an earlier --until set this run's "
-            f"end to {until:.6g}.)"
-        )
+def _nothing_to_resume(directory: Path, run, until: float | None) -> None:
+    """Say why ``resume`` runs nothing, and how to run further."""
+    time = run.sim.time
+    if until is not None:
+        lines = [
+            f"vicflow: nothing to resume: --until {until:.15g} is not after the last "
+            f"checkpoint of {directory}, at t = {time:.6g}.",
+            "Give a later time, or no --until to run to the run's end "
+            f"(t = {run.info['until']:.15g} before this command).",
+        ]
+    else:
+        end = run.info["until"]
+        later = None
+        try:  # the end the scene file asks for, if an earlier --until made the run shorter
+            with open(directory / "scene.toml", "rb") as f:
+                later = tomllib.load(f).get("run", {}).get("until")
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
+        if isinstance(later, bool) or not isinstance(later, (int, float)) or later <= end:
+            later = None
+        lines = [
+            f"vicflow: nothing to resume: {directory} ends at t = {end:.15g}, "
+            f"and its last checkpoint is at t = {time:.6g}.",
+            f"To run it further, give a later end: vicflow resume {directory} --until "
+            + (f"{later:.15g}" if later is not None else f"T, with T after {end:.15g}"),
+        ]
+        if later is not None:
+            lines.append(
+                f"(its scene.toml ends at {later:.15g}; an earlier --until set this "
+                f"run's end to {end:.15g}.)"
+            )
     lines.append(f"See {DOCS_RUN_DIRECTORY}")
     print("\n".join(lines), file=sys.stderr)
 

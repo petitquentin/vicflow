@@ -1,6 +1,7 @@
 """The vicflow command."""
 
 import json
+import shutil
 import subprocess
 import sys
 
@@ -77,15 +78,57 @@ def test_resume_with_nothing_left_says_how_to_go_on(scene_file, tmp_path, capsys
     assert "scene-files/#the-run-directory" in err
     assert (out / "run.json").read_text() == info
     assert (out / "stats.csv").read_text() == stats
-    # --until the same time: the same
+    # --until the same time: nothing either, and the message is about --until
     assert main(["resume", str(out), "--until", "0.05"]) == 0
-    assert "nothing to resume" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert err.startswith("vicflow: nothing to resume: --until 0.05 is not after the last")
+    assert "earlier --until" not in err
+    assert (out / "run.json").read_text() == info
     # at the scene's own end there is no later end to suggest
     assert main(["resume", str(out), "--until", "0.1", "--quiet"]) == 0
     assert main(["resume", str(out)]) == 0
     err = capsys.readouterr().err
     assert "--until T, with T after 0.1\n" in err
     assert "earlier --until" not in err
+
+
+def test_resume_with_nothing_left_changes_nothing_on_disk(scene_file, tmp_path, capsys):
+    # stopped after frame 2 was written, with its checkpoint at frame 1
+    out = tmp_path / "out"
+    sets = ["--set", "run.checkpoint_every=1", "--set", "run.keep_checkpoints=true"]
+    assert main(["run", str(scene_file), "--out", str(out), "--quiet", *sets]) == 0
+    shutil.rmtree(out / "checkpoints" / "frame_00002")
+    info = json.loads((out / "run.json").read_text())
+    info["status"] = "interrupted"
+    (out / "run.json").write_text(json.dumps(info))
+    stats = (out / "stats.csv").read_text()
+    assert len(stats.splitlines()) == 4  # header, frames 0, 1, 2
+    capsys.readouterr()
+    # --until at the checkpoint: nothing runs, the lines of frame 2 stay
+    assert main(["resume", str(out), "--until", "0.05"]) == 0
+    assert "--until 0.05 is not after the last checkpoint" in capsys.readouterr().err
+    assert (out / "stats.csv").read_text() == stats
+    assert json.loads((out / "run.json").read_text()) == info
+    # without it, frame 2 is run again, to the same numbers
+    assert main(["resume", str(out), "--quiet"]) == 0
+    assert json.loads((out / "run.json").read_text())["status"] == "finished"
+    cut = [line.rsplit(",", 1)[0] for line in stats.splitlines()]  # all but wall time
+    assert [line.rsplit(",", 1)[0] for line in (out / "stats.csv").read_text().splitlines()] == cut
+
+
+def test_resume_marks_a_complete_run_finished(scene_file, tmp_path, capsys):
+    # interrupted after its last checkpoint: every frame is there, the status is not
+    out = tmp_path / "out"
+    assert main(["run", str(scene_file), "--out", str(out), "--quiet"]) == 0
+    info = json.loads((out / "run.json").read_text())
+    info["status"] = "interrupted"
+    (out / "run.json").write_text(json.dumps(info))
+    capsys.readouterr()
+    assert main(["resume", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("resuming")
+    assert "nothing to resume" not in captured.err
+    assert json.loads((out / "run.json").read_text())["status"] == "finished"
 
 
 def test_errors_are_one_line(tmp_path, capsys):

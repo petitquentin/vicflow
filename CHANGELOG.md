@@ -9,9 +9,9 @@ change the API or the default results.
 
 ### Changed
 - `vicflow resume` on a run with nothing left to run (for instance one
-  started with `vicflow run --until`, whose end that became) now says so,
+  started with `vicflow run --until 1`: 1 became the run's end) now says so,
   with the command that runs further and a link to the documentation,
-  instead of ending silently.
+  instead of ending silently, and changes nothing in the run directory.
 - The source distribution is a pax tar, as PyPI will require (built with
   `uv_build` 0.14; it was a GNU tar). Its files are the same.
 

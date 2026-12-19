@@ -483,16 +483,11 @@ class Run:
         run.resumed_at = meta["frame"]
         info["checkpoint"] = meta
         info["environment"] = environment(sim)
-        # the frames after the checkpoint are done again: drop their lines
-        stats = directory / "stats.csv"
-        if stats.exists():
-            with open(stats, newline="", encoding="utf-8") as f:
-                rows = [r for r in csv.DictReader(f) if int(r["frame"]) <= meta["frame"]]
-            with open(stats, "w", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, STATS)
-                writer.writeheader()
-                writer.writerows(rows)
-        return run
+        return run  # nothing changed on disk until go()
+
+    def last_frame(self) -> int:
+        """The number of the run's last frame, at or before its end."""
+        return math.floor(self.info["until"] / self.scene.spec["run"]["interval"] + 1e-9)
 
     # -- running --
 
@@ -612,14 +607,22 @@ class Run:
         interval = spec["run"]["interval"]
         until = info["until"]
         every = spec["run"]["checkpoint_every"]
-        last = math.floor(until / interval + 1e-9)  # the last frame
+        last = self.last_frame()
         session = {"started": _now(), "from_time": sim.time, "from_steps": sim.step_count}
         info["sessions"].append(session)
         info["status"] = "running"
         self._save_info()
         stats_path = self.directory / "stats.csv"
-        new_stats = not stats_path.exists()
         resumed_at = self.resumed_at
+        if resumed_at is not None and stats_path.exists():
+            # the frames after the checkpoint are done again: drop their lines
+            with open(stats_path, newline="", encoding="utf-8") as f:
+                rows = [r for r in csv.DictReader(f) if int(r["frame"]) <= resumed_at]
+            with open(stats_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, STATS)
+                writer.writeheader()
+                writer.writerows(rows)
+        new_stats = not stats_path.exists()
         start = time.perf_counter()
         start_time, start_steps = sim.time, sim.step_count
         status = "interrupted"
