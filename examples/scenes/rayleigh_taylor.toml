@@ -11,7 +11,7 @@ aspect = 2.0        # width over height: 1024 x 512
 y = "wall"          # x stays periodic
 
 [simulation]
-viscosity = "2e-3 h"        # in cell sizes: the same flow at every n, finer detail
+viscosity = "2e-3 h"        # in cell sizes: as small next to a cell at every n
 density_diffusivity = "1e-3 h"
 color_diffusivity = "1e-3 h"
 

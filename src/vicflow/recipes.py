@@ -17,8 +17,14 @@ fields are the same at every resolution. A coarse run previews a fine one
 while the flow is young, then the two drift apart, as turbulent flows do:
 between 256 and 1024 cells, the colors stay correlated above 0.9 up to
 t = 1 for ``rayleigh_taylor``, 1.3 for ``turbulence`` and 6 for ``stripes``.
-The viscosity and diffusivities scale with the cell size, so a finer grid
-also shows finer detail.
+The viscosity and diffusivities are given in cell sizes (``1e-3 * h``, ``2e-3 * h``), so
+they are as small next to a cell at every resolution: the grid, not the
+viscosity, sets the finest detail and a finer grid shows finer detail. At
+these values the viscosity hardly shows. With ``turbulence`` at 1024 cells
+and the viscosity fixed at its 512-cell value, the colors stay 0.99
+correlated with the scaled run up to t = 2, then the two drift apart like
+any two turbulent runs. A viscosity large enough to be seen, the same at
+every resolution, is a plain number instead.
 
 The time step follows the flow (``courant``): the fastest fluid moves at
 most ``COURANT`` cells per step, the same at every resolution, so the
