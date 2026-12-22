@@ -42,9 +42,14 @@ initial conditions. They return NumPy arrays to combine freely:
 - obstacles and masks: `disk`
 
 Lengths are in domain units and random patterns depend on the seed only, so
-a scene starts the same at 256 cells as at 4096: the coarse run is a quick
-preview of the fine one while the flow is young, before turbulence makes
-them drift apart.
+a scene starts the same at 256 cells as at 4096, down to the finest detail
+the coarse grid can hold. A coarse run is then a quick preview of a fine one
+for what the scene placed (vortices, obstacles, a wavy interface of a few
+waves), while the flow keeps to large shapes. It does not predict what grows
+out of a pattern finer than its cells. A grid never draws such a pattern, so
+the coarse run starts from another disturbance: the faint noise that starts
+`stripes` is finer than a 256 grid and the plumes of a 256 run are not those
+of a 1024 run.
 
 ```python
 import numpy as np

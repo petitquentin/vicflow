@@ -41,7 +41,8 @@ scene files you trust.
 `n` is the number of cells along the longer side of the domain (1024 by
 default, `--n` changes it). Lengths are in domain units (the longer side is
 1). Random patterns depend on the seed only, so `n` changes the
-resolution and nothing else. Values given in cell sizes, like
+resolution and nothing else, except that a grid leaves out the details of a
+pattern finer than its cells. Values given in cell sizes, like
 `viscosity = "2e-3 h"`, scale with it.
 
 `seed` (an integer) seeds everything random in the scene: each block and
