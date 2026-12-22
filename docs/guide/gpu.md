@@ -43,8 +43,9 @@ CPU.
 | Apple M5 (Metal) | 2.2 ms | 45 ms | |
 
 Measured with `time_order=1`. The default `time_order=2` costs about 25 %
-more. Density and color add to the advection's cost. Carrying a density
-and coloring it afterwards is about twice as fast as carrying RGB color.
+more. Density and color add to the advection's cost. A step that carries
+a density, colored afterwards, is about twice as fast as one that also carries
+RGB color.
 `benchmarks/step_time.py` measures your machine:
 
 ```bash

@@ -375,9 +375,10 @@ young, before turbulence makes them drift apart.
 triples) or a matplotlib colormap (`Palette.from_matplotlib("magma")`).
 Colors are interpolated in Oklab, so gradients look even.
 
-`palettes.colorize` paints a scalar field with a palette. A run that carries
+`palettes.colorize` paints a scalar field with a palette. A step that carries
 only a density, rendered afterwards, is about twice as fast as one that
-carries RGB color. Its palette can change without running it again:
+also carries RGB color, though writing many images can cost more than the
+steps. The palette of such a run can change without running it again:
 
 ```python
 from vicflow import palettes
