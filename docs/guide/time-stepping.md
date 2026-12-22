@@ -23,7 +23,8 @@ so that the fastest fluid moves at most `courant` cells. This suits runs
 that start at rest and speed up, such as Rayleigh-Taylor. It keeps a scene
 as accurate at 4096 cells as at 256. Keep `courant` at 3 or less: above
 about 4, a run can blow up (see above). The step grows by at most a factor
-1.4 from one step to the next.
+1.4 from one step to the next. Scene files always step this way
+(`courant = 2` unless they set it).
 
 ```python
 sim = Simulation(

@@ -93,7 +93,10 @@ Any of `Simulation`'s parameters: `viscosity`, `dt`, `density_diffusivity`,
 `diffusivity`, the name of `density_diffusivity` before Vicflow 1.0, is
 still read.
 Without a recipe, the defaults are the recipes': `viscosity = "1e-3 h"`,
-`dt = 0.005` (the largest step) and `courant = 2`.
+`dt = 0.005` (the largest step) and `courant = 2`. A scene file always
+uses [adaptive steps](guide/time-stepping.md#adaptive-steps): `courant`
+must be a positive number. Fixed steps are for the Python API
+(`courant=None`, its default).
 
 ### Fields: `[vorticity]`, `[density]`, `[color]`, `[obstacle]`
 
