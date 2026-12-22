@@ -13,10 +13,14 @@ overridden::
 
 ``n`` is the number of cells along the longer side. Lengths, times and the
 random patterns do not depend on it (see ``vicflow.scenes``), so the initial
-fields are the same at every resolution. A coarse run previews a fine one
-while the flow is young, then the two drift apart, as turbulent flows do:
-between 256 and 1024 cells, the colors stay correlated above 0.9 up to
-t = 1 for ``rayleigh_taylor``, 1.3 for ``turbulence`` and 6 for ``stripes``.
+fields are the same at every resolution, down to the finest detail the
+coarse grid can hold. A coarse run previews a fine one while the flow is
+young, then the two drift apart, as turbulent flows do: between 256 and 1024
+cells, the colors stay correlated above 0.9 up to t = 1 for
+``rayleigh_taylor`` and 1.3 for ``turbulence``. ``stripes`` keeps its
+layering of colors from bottom to top (correlated above 0.9 up to t = 6),
+but not its plumes: the noise that starts them is finer than a 256 grid,
+which leaves it out, so a 256 run starts from another disturbance.
 The viscosity and diffusivities are given in cell sizes (``1e-3 * h``, ``2e-3 * h``), so
 they are as small next to a cell at every resolution: the grid, not the
 viscosity, sets the finest detail and a finer grid shows finer detail. At
