@@ -209,8 +209,14 @@ def _render(args) -> int:
             colors = args.palette.split(",")
             table["palette"] = colors[0] if len(colors) == 1 else colors
         images = image_specs([table], run_scene.spec)
-    elif any(getattr(args, k) is not None for k in ("palette", "vmin", "vmax", "bits", "name")):
-        raise SceneError("--palette, --vmin, --vmax, --bits and --name go with --field")
+    else:
+        alone = [
+            k
+            for k in ("name", "palette", "vmin", "vmax", "bits", "downsample")
+            if getattr(args, k) is not None
+        ]
+        if alone:
+            raise SceneError(f"--{alone[0]} goes with --field: it sets the image --field draws")
     quiet = args.quiet
     count = render_run(
         args.run, images, args.out, progress=None if quiet else (lambda s: print(s, flush=True))

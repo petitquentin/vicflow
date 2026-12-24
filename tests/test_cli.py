@@ -45,6 +45,10 @@ def test_run_resume_render(scene_file, tmp_path, capsys):
     assert main(args) == 0
     assert len(list((out / "renders" / "vorticity").glob("*.png"))) == 5
     assert "5 images written" in capsys.readouterr().out
+    # an image option without --field is an error, not silently ignored
+    for option in (["--downsample", "2"], ["--bits", "16"], ["--name", "x"]):
+        assert main(["render", str(out), *option, "--quiet"]) == EXIT_SCENE
+        assert f"{option[0]} goes with --field" in capsys.readouterr().err
 
 
 def test_run_overrides_and_progress(scene_file, tmp_path, capsys):

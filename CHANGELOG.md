@@ -9,6 +9,11 @@ before 1.0, minor versions could.
 
 ## [Unreleased]
 
+### Fixed
+- `vicflow render RUN --downsample K` without `--field` was silently
+  ignored: it is now an error, like `--palette`, `--vmin`, `--vmax`,
+  `--bits` and `--name` without `--field`.
+
 ## [1.0.0] - 2026-12-19
 
 The first stable version: the API of 1.0.0rc1, unchanged. From now on,
