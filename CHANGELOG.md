@@ -9,6 +9,11 @@ before 1.0, minor versions could.
 
 ## [Unreleased]
 
+### Added
+- `examples/galets.py` paints the stones of a run on its images after the
+  run, with `examples/painters.py` (`pebbles`, `band`, `stone_rgba`): paint
+  put into the starting colors leaks into the wakes.
+
 ### Fixed
 - `vicflow render RUN --downsample K` without `--field` was silently
   ignored: it is now an error, like `--palette`, `--vmin`, `--vmax`,
