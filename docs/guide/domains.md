@@ -67,6 +67,15 @@ momentum the obstacle has taken from the fluid since time 0, per unit
 density: its change over an interval divided by the interval is the mean
 force (drag and lift).
 
+The colors in a solid do not move: a stone keeps the colors it started with.
+Paint put into the starting colors does not stay either, since the flow next
+to the edge carries some of it off into the wake. To give stones a color of
+their own, paint them on the images after the run: an image of the field
+`obstacle` (`[[images]]` with `field = "obstacle"` in a scene file) is the
+mask. [`examples/galets.py`](https://github.com/petitquentin/vicflow/tree/main/examples/galets.py)
+does it for the round stones of `examples/painters.py`'s `pebbles`, shaded
+as low domes with a soft shadow.
+
 ## A cylinder wake
 
 A von Kármán vortex street behind a cylinder, in a uniform stream:
